@@ -9,12 +9,14 @@ import { useSarshoofer } from '@/context/SarshooferContext';
 import { Typography, Spacing, BorderRadius } from '@/constants/theme';
 import { getCurrentJalaliDate } from '@/utils/jalali';
 import { toPersianDigits } from '@/utils/persian-digits';
+import { MockAvatar } from './MockAvatar';
 
 interface AppHeaderProps {
   supervisorName?: string;
+  avatarUrl?: string | null;
 }
 
-export function AppHeader({ supervisorName }: AppHeaderProps) {
+export function AppHeader({ supervisorName, avatarUrl }: AppHeaderProps) {
   const { colors, isDark, toggleTheme } = useAppTheme();
   const { user } = useAuth();
   const { stats } = useSarshoofer();
@@ -32,7 +34,6 @@ export function AppHeader({ supervisorName }: AppHeaderProps) {
     ? `${user.name || ''} ${user.family || ''}`.trim()
     : '';
   const resolvedName = supervisorName || userFullName || 'سرشوفر گرامی';
-  const initialLetter = resolvedName ? resolvedName.charAt(0) : 'س';
 
   return (
     <View
@@ -47,18 +48,14 @@ export function AppHeader({ supervisorName }: AppHeaderProps) {
     >
       {/* Right side in RTL: Avatar, Name & Jalali Date (Clean, no GPS clutter) */}
       <View style={styles.profileSection}>
-        <View
-          style={[
-            styles.avatarContainer,
-            {
-              backgroundColor: colors.commandBg,
-              borderColor: colors.command,
-            },
-          ]}
-        >
-          <Text style={[styles.avatarText, { color: colors.command }]}>
-            {initialLetter}
-          </Text>
+        <View style={styles.avatarContainer}>
+          <MockAvatar
+            imageUrl={avatarUrl}
+            size={38}
+            accentColor={colors.command}
+            backgroundColor={colors.commandBg}
+            borderRadius={BorderRadius.md}
+          />
           <View style={[styles.verifiedBadge, { backgroundColor: colors.gold }]}>
             <ShieldCheck size={9} color="#071318" />
           </View>
@@ -180,15 +177,9 @@ const styles = StyleSheet.create({
   avatarContainer: {
     width: 38,
     height: 38,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
-  },
-  avatarText: {
-    fontSize: 16,
-    fontWeight: 'bold',
   },
   verifiedBadge: {
     position: 'absolute',
