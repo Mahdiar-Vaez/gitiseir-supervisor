@@ -32,10 +32,19 @@ function getPersianExecutionStatusTitle(
   if (executionStatus === 4 || rawTitle === 'DriverAbsent') {
     return 'عدم حضور راننده (غیبت)';
   }
-  if (executionStatus === 3) {
+  if (executionStatus === 6 || rawTitle === 'Cancelled') {
+    return 'لغو شده';
+  }
+  if (executionStatus === 5 || rawTitle === 'RequiresReview') {
+    return 'نیازمند بررسی';
+  }
+  if (executionStatus === 3 || rawTitle === 'Completed') {
     return 'پایان‌یافته توسط راننده';
   }
-  if (executionStatus === 1 || executionStatus === 2) {
+  if (executionStatus === 2 || rawTitle === 'Arrived') {
+    return 'رسیده به مقصد (توسط راننده)';
+  }
+  if (executionStatus === 1 || rawTitle === 'Started') {
     return 'در حال اجرا توسط راننده';
   }
   return 'در انتظار شروع راننده';

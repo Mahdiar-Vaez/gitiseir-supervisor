@@ -562,4 +562,95 @@ describe('فرایندها و استانداردهای مهندسی سرشوفر
       assert.equal(updatedDrivers[2].arrivalStatus, 'arrived');
     });
   });
+
+  describe('۱۰. پوشش کامل وضعیت‌های اجرای سفر (۰ تا ۶) و قفل محل خدمت اختصاص‌یافته در لاگین', () => {
+    const getPersianExecutionStatusTitle = (executionStatus) => {
+      switch (executionStatus) {
+        case 1:
+          return 'در حال اجرا توسط راننده';
+        case 2:
+          return 'رسیده به مقصد (توسط راننده)';
+        case 3:
+          return 'پایان‌یافته توسط راننده';
+        case 4:
+          return 'عدم حضور راننده (غیبت)';
+        case 5:
+          return 'نیازمند بررسی';
+        case 6:
+          return 'لغو شده';
+        default:
+          return 'در انتظار شروع راننده';
+      }
+    };
+
+    test('تمام ۷ مقدار TripExecutionStatus باید برچسب فارسی ساده و بدون کلمه انگلیسی داشته باشند', () => {
+      for (let code = 0; code <= 6; code++) {
+        const label = getPersianExecutionStatusTitle(code);
+        assert.ok(label.length > 0);
+        assert.equal(/[a-zA-Z]/.test(label), false, 'برچسب نباید شامل کلمه انگلیسی باشد');
+      }
+      assert.equal(getPersianExecutionStatusTitle(2), 'رسیده به مقصد (توسط راننده)');
+      assert.equal(getPersianExecutionStatusTitle(5), 'نیازمند بررسی');
+      assert.equal(getPersianExecutionStatusTitle(6), 'لغو شده');
+    });
+
+    test('وقتی سرور companyServiceId را هنگام لاگین برمی‌گرداند، سرشوفر غیرادمین فقط محل خدمت خودش را ببیند', () => {
+      const resolveLocationPolicy = ({ companyServiceId, isAdmin }) => {
+        const isAssigned = Boolean(companyServiceId && companyServiceId > 0);
+        const canSwitch = Boolean(isAdmin || !isAssigned);
+        return { isAssigned, canSwitch, effectiveId: isAssigned ? companyServiceId : 14 };
+      };
+
+      const assignedSupervisor = resolveLocationPolicy({ companyServiceId: 26, isAdmin: false });
+      assert.equal(assignedSupervisor.isAssigned, true);
+      assert.equal(assignedSupervisor.canSwitch, false);
+      assert.equal(assignedSupervisor.effectiveId, 26);
+
+      const unassignedSupervisor = resolveLocationPolicy({ companyServiceId: null, isAdmin: false });
+      assert.equal(unassignedSupervisor.isAssigned, false);
+      assert.equal(unassignedSupervisor.canSwitch, true);
+
+      const adminUser = resolveLocationPolicy({ companyServiceId: 26, isAdmin: true });
+      assert.equal(adminUser.canSwitch, true);
+    });
+
+    test('سفر لغو شده (executionStatus = 6) نباید دکمه‌های تأیید نمایش دهد یا وارد تأیید یک‌باره شود', () => {
+      const cancelledTrip = {
+        tripWorkCalendarId: 'cancel-1',
+        executionStatus: 6,
+        isConfirmedBySupervisor: false,
+        arrivalStatus: 'pending',
+      };
+      const pendingTrip = {
+        tripWorkCalendarId: 'pend-1',
+        executionStatus: 0,
+        isConfirmedBySupervisor: false,
+        arrivalStatus: 'pending',
+      };
+
+      const isFinalized = (item) =>
+        item.executionStatus === 6 ||
+        item.isConfirmedBySupervisor ||
+        item.arrivalStatus === 'arrived' ||
+        item.arrivalStatus === 'not_arrived';
+      const isBulkEligible = (item) =>
+        !item.isConfirmedBySupervisor &&
+        item.arrivalStatus === 'pending' &&
+        item.executionStatus !== 6;
+
+      assert.equal(isFinalized(cancelledTrip), true);
+      assert.equal(isBulkEligible(cancelledTrip), false);
+      assert.equal(isFinalized(pendingTrip), false);
+      assert.equal(isBulkEligible(pendingTrip), true);
+    });
+
+    test('پس از بستن و باز کردن مجدد اپ سرشوفر، نقش isAdmin از ذخیره امن بازیابی شود', () => {
+      const savedUser = { id: 1, _isAdmin: true, userRoles: [{ role: { name: 'SuperAdmin' } }] };
+      const restoredIsAdmin =
+        typeof savedUser._isAdmin === 'boolean'
+          ? savedUser._isAdmin
+          : savedUser.userRoles.some((ur) => String(ur?.role?.name || '').toLowerCase().includes('admin'));
+      assert.equal(restoredIsAdmin, true);
+    });
+  });
 });

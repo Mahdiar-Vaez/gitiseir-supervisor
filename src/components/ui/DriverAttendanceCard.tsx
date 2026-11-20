@@ -118,11 +118,21 @@ export function DriverAttendanceCard({
 
   // Supervisor confirmation status meta
   const isSupervisorFinalized =
+    item.executionStatus === 6 ||
     item.isConfirmedBySupervisor ||
     item.arrivalStatus === 'arrived' ||
     item.arrivalStatus === 'not_arrived';
 
   const getSupervisorStatusMeta = () => {
+    if (item.executionStatus === 6) {
+      return {
+        label: 'لغو شده',
+        bg: colors.dangerBg,
+        color: colors.danger,
+        borderColor: colors.danger,
+        Icon: XCircle,
+      };
+    }
     if (item.arrivalStatus === 'not_arrived' || item.executionStatus === 4) {
       return {
         label: 'ثبت نرسیدن (غیبت)',
@@ -130,6 +140,15 @@ export function DriverAttendanceCard({
         color: colors.danger,
         borderColor: colors.danger,
         Icon: XCircle,
+      };
+    }
+    if (item.executionStatus === 5 && !item.isConfirmedBySupervisor) {
+      return {
+        label: 'نیازمند بررسی',
+        bg: colors.goldBg,
+        color: colors.gold,
+        borderColor: colors.borderGold,
+        Icon: AlertTriangle,
       };
     }
     if (item.isConfirmedBySupervisor || item.arrivalStatus === 'arrived') {
@@ -155,6 +174,16 @@ export function DriverAttendanceCard({
     const startTimeStr = formatUtcTimeOnly(item.startedAtUtc);
     const endTimeStr = formatUtcTimeOnly(item.endedAtUtc);
 
+    if (item.executionStatus === 6) {
+      return {
+        title: 'وضعیت راننده: این سرویس لغو شده است',
+        detail: item.supervisorNote || 'اجرای این سرویس در سامانه لغو شده است',
+        color: colors.danger,
+        bg: 'rgba(244, 63, 94, 0.1)',
+        borderColor: 'rgba(244, 63, 94, 0.35)',
+      };
+    }
+
     if (item.executionStatus === 4) {
       return {
         title: 'وضعیت راننده: عدم حضور در مبدأ سرویس',
@@ -162,6 +191,16 @@ export function DriverAttendanceCard({
         color: colors.danger,
         bg: 'rgba(244, 63, 94, 0.1)',
         borderColor: 'rgba(244, 63, 94, 0.35)',
+      };
+    }
+
+    if (item.executionStatus === 5) {
+      return {
+        title: 'وضعیت راننده: نیازمند بررسی سرشوفر',
+        detail: item.supervisorNote || 'وضعیت این سرویس نیاز به بررسی و تعیین تکلیف دارد',
+        color: '#F59E0B',
+        bg: 'rgba(245, 158, 11, 0.12)',
+        borderColor: 'rgba(245, 158, 11, 0.4)',
       };
     }
 
@@ -180,6 +219,17 @@ export function DriverAttendanceCard({
         color: colors.success,
         bg: 'rgba(16, 185, 129, 0.12)',
         borderColor: 'rgba(16, 185, 129, 0.4)',
+      };
+    }
+
+    if (item.executionStatus === 2) {
+      const timeInfo = startTimeStr ? ` (شروع در ساعت ${startTimeStr})` : '';
+      return {
+        title: `وضعیت راننده: رسیده به مقصد${timeInfo}`,
+        detail: 'راننده به محدوده مقصد رسیده و در انتظار ثبت پایان یا تأیید است',
+        color: '#38BDF8',
+        bg: 'rgba(56, 189, 248, 0.12)',
+        borderColor: 'rgba(56, 189, 248, 0.4)',
       };
     }
 

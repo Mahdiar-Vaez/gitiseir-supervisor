@@ -45,6 +45,8 @@ export default function TodayDriversScreen() {
     dailyBoard,
     serviceLocations,
     companyServiceLocationId,
+    isLocationAssignedByLogin,
+    canSwitchServiceLocation,
     entering,
     setCompanyServiceLocationId,
     setEntering,
@@ -59,9 +61,8 @@ export default function TodayDriversScreen() {
   // Primary Two-Tab View (Exceptions First vs Completed)
   const [mainTab, setMainTab] = useState<MainTabType>('exceptions');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [locationInput, setLocationInput] = useState<string>(
-    String(companyServiceLocationId)
-  );
+  const [locationDraft, setLocationDraft] = useState<string | null>(null);
+  const locationInput = locationDraft ?? String(companyServiceLocationId);
 
   // Bulk Selection & Approval State
   const [selectedIdsForBulk, setSelectedIdsForBulk] = useState<Set<string>>(
@@ -83,11 +84,13 @@ export default function TodayDriversScreen() {
   const [selectedDriverForLangi, setSelectedDriverForLangi] =
     useState<TodayDriverItem | null>(null);
 
-  // 1. Pending drivers eligible for 1-click Bulk Approval
+  // 1. Pending drivers eligible for 1-click Bulk Approval (exclude cancelled trips)
   const eligiblePendingDrivers = useMemo(() => {
     return drivers.filter(
       (item) =>
-        !item.isConfirmedBySupervisor && item.arrivalStatus === 'pending'
+        !item.isConfirmedBySupervisor &&
+        item.arrivalStatus === 'pending' &&
+        item.executionStatus !== 6
     );
   }, [drivers]);
 
@@ -211,6 +214,7 @@ export default function TodayDriversScreen() {
     const parsed = Number(toEnglishDigits(locationInput).replace(/\D/g, ''));
     if (parsed > 0) {
       setCompanyServiceLocationId(parsed);
+      setLocationDraft(null);
     }
   };
 
@@ -444,105 +448,124 @@ export default function TodayDriversScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Row 3: Service Location Chips */}
-          {serviceLocations.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.locationsChipsRow}
-            >
-              {serviceLocations.map((loc) => {
-                const active = loc.id === companyServiceLocationId;
-                return (
-                  <TouchableOpacity
-                    key={loc.id}
-                    onPress={() => {
-                      setCompanyServiceLocationId(loc.id);
-                      setLocationInput(String(loc.id));
-                    }}
+          {/* Row 3 & 4: Location Selector (hidden when backend assigns a dedicated companyServiceId at login for non-admin) */}
+          {canSwitchServiceLocation ? (
+            <>
+              {!isLocationAssignedByLogin ? (
+                <Text
+                  style={[
+                    styles.locIdLabel,
+                    {
+                      color: colors.textMuted,
+                      fontFamily: Typography.fontFamily.regular,
+                      textAlign: 'right',
+                      marginBottom: 4,
+                    },
+                  ]}
+                >
+                  محل خدمت اختصاصی از سرور دریافت نشده؛ محل خدمت مورد نظر را انتخاب کنید:
+                </Text>
+              ) : null}
+
+              {serviceLocations.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.locationsChipsRow}
+                >
+                  {serviceLocations.map((loc) => {
+                    const active = loc.id === companyServiceLocationId;
+                    return (
+                      <TouchableOpacity
+                        key={loc.id}
+                        onPress={() => {
+                          setCompanyServiceLocationId(loc.id);
+                          setLocationDraft(null);
+                        }}
+                        style={[
+                          styles.locChip,
+                          {
+                            backgroundColor: active
+                              ? colors.commandBg
+                              : isDark
+                              ? '#071318'
+                              : '#F8FAFC',
+                            borderColor: active ? colors.command : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.locChipText,
+                            {
+                              color: active ? colors.command : colors.textSecondary,
+                              fontFamily: active
+                                ? Typography.fontFamily.bold
+                                : Typography.fontFamily.regular,
+                            },
+                          ]}
+                        >
+                          {loc.title} ({toPersianDigits(loc.id)})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
+
+              <View style={styles.locationInputRow}>
+                <TouchableOpacity
+                  onPress={handleApplyLocationId}
+                  style={[
+                    styles.applyLocBtn,
+                    { backgroundColor: colors.command },
+                  ]}
+                >
+                  <RefreshCw size={12} color="#071318" />
+                  <Text
                     style={[
-                      styles.locChip,
-                      {
-                        backgroundColor: active
-                          ? colors.commandBg
-                          : isDark
-                          ? '#071318'
-                          : '#F8FAFC',
-                        borderColor: active ? colors.command : colors.border,
-                      },
+                      styles.applyLocBtnText,
+                      { fontFamily: Typography.fontFamily.bold },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.locChipText,
-                        {
-                          color: active ? colors.command : colors.textSecondary,
-                          fontFamily: active
-                            ? Typography.fontFamily.bold
-                            : Typography.fontFamily.regular,
-                        },
-                      ]}
-                    >
-                      {loc.title} ({toPersianDigits(loc.id)})
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+                    استعلام بورد
+                  </Text>
+                </TouchableOpacity>
+
+                <TextInput
+                  value={toPersianDigits(locationInput)}
+                  onChangeText={(txt) =>
+                    setLocationDraft(toEnglishDigits(txt).replace(/\D/g, ''))
+                  }
+                  onSubmitEditing={handleApplyLocationId}
+                  keyboardType="numeric"
+                  placeholder="کد محل خدمت"
+                  placeholderTextColor={colors.textMuted}
+                  style={[
+                    styles.locIdInput,
+                    {
+                      backgroundColor: isDark ? '#071318' : '#F8FAFC',
+                      borderColor: colors.border,
+                      color: colors.text,
+                      fontFamily: Typography.fontFamily.bold,
+                    },
+                  ]}
+                />
+
+                <Text
+                  style={[
+                    styles.locIdLabel,
+                    {
+                      color: colors.textSecondary,
+                      fontFamily: Typography.fontFamily.medium,
+                    },
+                  ]}
+                >
+                  کد محل خدمت:
+                </Text>
+              </View>
+            </>
           ) : null}
-
-          {/* Row 4: Manual Location ID Input & Query Button */}
-          <View style={styles.locationInputRow}>
-            <TouchableOpacity
-              onPress={handleApplyLocationId}
-              style={[
-                styles.applyLocBtn,
-                { backgroundColor: colors.command },
-              ]}
-            >
-              <RefreshCw size={12} color="#071318" />
-              <Text
-                style={[
-                  styles.applyLocBtnText,
-                  { fontFamily: Typography.fontFamily.bold },
-                ]}
-              >
-                استعلام بورد
-              </Text>
-            </TouchableOpacity>
-
-            <TextInput
-              value={toPersianDigits(locationInput)}
-              onChangeText={(txt) =>
-                setLocationInput(toEnglishDigits(txt).replace(/\D/g, ''))
-              }
-              onSubmitEditing={handleApplyLocationId}
-              keyboardType="numeric"
-              placeholder="کد محل خدمت"
-              placeholderTextColor={colors.textMuted}
-              style={[
-                styles.locIdInput,
-                {
-                  backgroundColor: isDark ? '#071318' : '#F8FAFC',
-                  borderColor: colors.border,
-                  color: colors.text,
-                  fontFamily: Typography.fontFamily.bold,
-                },
-              ]}
-            />
-
-            <Text
-              style={[
-                styles.locIdLabel,
-                {
-                  color: colors.textSecondary,
-                  fontFamily: Typography.fontFamily.medium,
-                },
-              ]}
-            >
-              کد محل خدمت:
-            </Text>
-          </View>
         </View>
 
         {/* 1. Primary Two Tabs Navigation (Exceptions First vs Completed) */}
@@ -822,7 +845,8 @@ export default function TodayDriversScreen() {
                   driverItem.executionStatus === 4;
                 const isPendingSelectable =
                   !driverItem.isConfirmedBySupervisor &&
-                  driverItem.arrivalStatus === 'pending';
+                  driverItem.arrivalStatus === 'pending' &&
+                  driverItem.executionStatus !== 6;
                 const isSelected = selectedIdsForBulk.has(
                   driverItem.tripWorkCalendarId
                 );

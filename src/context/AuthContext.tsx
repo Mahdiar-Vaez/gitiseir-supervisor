@@ -84,11 +84,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
 
-          const parsedUser = JSON.parse(savedUserJson) as AuthUser;
+          const parsedUser = JSON.parse(savedUserJson) as AuthUser & {
+            _isAdmin?: boolean;
+            _isDriver?: boolean;
+            _isLeadDriver?: boolean;
+          };
           const resolvedServiceId =
             (parsedUser?.companyServiceId && Number(parsedUser.companyServiceId) > 0
               ? Number(parsedUser.companyServiceId)
               : null) ?? extractCompanyServiceIdFromJwt(savedToken);
+
+          const roleNames = Array.isArray(parsedUser?.userRoles)
+            ? parsedUser.userRoles.map((ur) => String(ur?.role?.name || '').toLowerCase())
+            : [];
+          const restoredIsAdmin =
+            typeof parsedUser?._isAdmin === 'boolean'
+              ? parsedUser._isAdmin
+              : roleNames.some((r) => r.includes('admin'));
+          const restoredIsDriver =
+            typeof parsedUser?._isDriver === 'boolean'
+              ? parsedUser._isDriver
+              : Boolean(parsedUser?.driverId) || roleNames.some((r) => r.includes('driver'));
+          const restoredIsLeadDriver =
+            typeof parsedUser?._isLeadDriver === 'boolean' ? parsedUser._isLeadDriver : true;
 
           const enrichedUser: AuthUser = {
             ...parsedUser,
@@ -98,8 +116,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setToken(savedToken);
           setUser(enrichedUser);
           setCompanyServiceId(resolvedServiceId);
+          setIsAdmin(restoredIsAdmin);
+          setIsDriver(restoredIsDriver);
           setTokenExpireDate(savedExpire);
-          setIsLeadDriver(true);
+          setIsLeadDriver(restoredIsLeadDriver);
         }
       } catch (error) {
         console.log('[AuthContext] Error restoring session:', error);
@@ -148,9 +168,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : null) ??
           extractCompanyServiceIdFromJwt(result.token);
 
-        const enrichedUser: AuthUser = {
+        const enrichedUser: AuthUser & {
+          _isAdmin?: boolean;
+          _isDriver?: boolean;
+          _isLeadDriver?: boolean;
+        } = {
           ...result.user,
           companyServiceId: resolvedServiceId,
+          _isAdmin: Boolean(result.isAdmin),
+          _isDriver: Boolean(result.isDriver),
+          _isLeadDriver: Boolean(result.isLeadDriver ?? true),
         };
 
         await Promise.all([
@@ -166,7 +193,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCompanyServiceId(resolvedServiceId);
         setIsDriver(Boolean(result.isDriver));
         setIsAdmin(Boolean(result.isAdmin));
-        setIsLeadDriver(true);
+        setIsLeadDriver(Boolean(result.isLeadDriver ?? true));
         setTokenExpireDate(result.tokenExpireDate);
 
         return {
