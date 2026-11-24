@@ -88,7 +88,7 @@ export function SosEmergencyModal({
                   { color: colors.danger, fontFamily: Typography.fontFamily.bold },
                 ]}
               >
-                امداد و تماس اضطراری (SOS)
+                امداد فوری و تماس اضطراری
               </Text>
               <Radio size={18} color={colors.danger} style={{ marginLeft: 6 }} />
             </View>
@@ -139,14 +139,14 @@ export function SosEmergencyModal({
 
           {/* Emergency Call Options */}
           <View style={styles.optionsList}>
-            {/* 1. Gitiseir 24/7 Support */}
+            {/* 1. Company Office Support */}
             <TouchableOpacity
               style={[
                 styles.optionItem,
                 styles.priorityOption,
                 { backgroundColor: '#DC2626' },
               ]}
-              onPress={() => handleCall('02191000000')}
+              onPress={() => handleCall('02166262929')}
               activeOpacity={0.85}
             >
               <View style={styles.callIconBox}>
@@ -159,10 +159,10 @@ export function SosEmergencyModal({
                     { color: '#FFFFFF', fontFamily: Typography.fontFamily.bold },
                   ]}
                 >
-                  پشتیبانی ۲۴ ساعته گیتی‌سیر
+                  تماس با شرکت گیتی‌سیر دوستان
                 </Text>
                 <Text style={[styles.optionSub, { color: 'rgba(255,255,255,0.85)' }]}>
-                  {toPersianDigits('۰۲۱-۹۱۰۰۰۰۰۰')} • مرکز عملیات
+                  {toPersianDigits('۰۲۱-۶۶۲۶۲۹۲۹')} • شنبه تا چهارشنبه ۸:۳۰ الی ۱۷، پنجشنبه تا ۱۳
                 </Text>
               </View>
             </TouchableOpacity>

@@ -29,7 +29,7 @@ import {
 import { useAppTheme } from '@/context/ThemeContext';
 import { useSarshoofer } from '@/context/SarshooferContext';
 import { Typography, Spacing, BorderRadius } from '@/constants/theme';
-import { toPersianDigits, toEnglishDigits } from '@/utils/persian-digits';
+import { toPersianDigits } from '@/utils/persian-digits';
 import { TodayDriverItem, ArrivalStatus } from '@/services/api/types';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { DriverAttendanceCard } from '@/components/ui/DriverAttendanceCard';
@@ -45,7 +45,8 @@ export default function TodayDriversScreen() {
     dailyBoard,
     serviceLocations,
     companyServiceLocationId,
-    isLocationAssignedByLogin,
+    locationsLoaded,
+    locationError,
     canSwitchServiceLocation,
     entering,
     setCompanyServiceLocationId,
@@ -61,8 +62,6 @@ export default function TodayDriversScreen() {
   // Primary Two-Tab View (Exceptions First vs Completed)
   const [mainTab, setMainTab] = useState<MainTabType>('exceptions');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [locationDraft, setLocationDraft] = useState<string | null>(null);
-  const locationInput = locationDraft ?? String(companyServiceLocationId);
 
   // Bulk Selection & Approval State
   const [selectedIdsForBulk, setSelectedIdsForBulk] = useState<Set<string>>(
@@ -210,14 +209,6 @@ export default function TodayDriversScreen() {
     [drivers]
   );
 
-  const handleApplyLocationId = () => {
-    const parsed = Number(toEnglishDigits(locationInput).replace(/\D/g, ''));
-    if (parsed > 0) {
-      setCompanyServiceLocationId(parsed);
-      setLocationDraft(null);
-    }
-  };
-
   const handleOpenArrivalModal = (
     driverItem: TodayDriverItem,
     status: ArrivalStatus
@@ -328,7 +319,13 @@ export default function TodayDriversScreen() {
                   ? `${dailyBoard.companyServiceLocationTitle} • ${toPersianDigits(
                       dailyBoard.totalCount
                     )} سرویس`
-                  : `کد محل خدمت: ${toPersianDigits(companyServiceLocationId)}`}
+                  : serviceLocations.length === 1
+                  ? serviceLocations[0].title
+                  : companyServiceLocationId
+                  ? `محل خدمت: ${toPersianDigits(companyServiceLocationId)}`
+                  : locationsLoaded && serviceLocations.length === 0
+                  ? 'بدون محل خدمت فعال'
+                  : 'در حال دریافت...'}
               </Text>
             </View>
 
@@ -448,123 +445,48 @@ export default function TodayDriversScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Row 3 & 4: Location Selector (hidden when backend assigns a dedicated companyServiceId at login for non-admin) */}
+          {/* Row 3: Location Switcher (only rendered when supervisor has more than 1 authorized location) */}
           {canSwitchServiceLocation ? (
-            <>
-              {!isLocationAssignedByLogin ? (
-                <Text
-                  style={[
-                    styles.locIdLabel,
-                    {
-                      color: colors.textMuted,
-                      fontFamily: Typography.fontFamily.regular,
-                      textAlign: 'right',
-                      marginBottom: 4,
-                    },
-                  ]}
-                >
-                  محل خدمت اختصاصی از سرور دریافت نشده؛ محل خدمت مورد نظر را انتخاب کنید:
-                </Text>
-              ) : null}
-
-              {serviceLocations.length > 0 ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.locationsChipsRow}
-                >
-                  {serviceLocations.map((loc) => {
-                    const active = loc.id === companyServiceLocationId;
-                    return (
-                      <TouchableOpacity
-                        key={loc.id}
-                        onPress={() => {
-                          setCompanyServiceLocationId(loc.id);
-                          setLocationDraft(null);
-                        }}
-                        style={[
-                          styles.locChip,
-                          {
-                            backgroundColor: active
-                              ? colors.commandBg
-                              : isDark
-                              ? '#071318'
-                              : '#F8FAFC',
-                            borderColor: active ? colors.command : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.locChipText,
-                            {
-                              color: active ? colors.command : colors.textSecondary,
-                              fontFamily: active
-                                ? Typography.fontFamily.bold
-                                : Typography.fontFamily.regular,
-                            },
-                          ]}
-                        >
-                          {loc.title} ({toPersianDigits(loc.id)})
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
-
-              <View style={styles.locationInputRow}>
-                <TouchableOpacity
-                  onPress={handleApplyLocationId}
-                  style={[
-                    styles.applyLocBtn,
-                    { backgroundColor: colors.command },
-                  ]}
-                >
-                  <RefreshCw size={12} color="#071318" />
-                  <Text
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.locationsChipsRow}
+            >
+              {serviceLocations.map((loc) => {
+                const active = loc.id === companyServiceLocationId;
+                return (
+                  <TouchableOpacity
+                    key={loc.id}
+                    onPress={() => setCompanyServiceLocationId(loc.id)}
                     style={[
-                      styles.applyLocBtnText,
-                      { fontFamily: Typography.fontFamily.bold },
+                      styles.locChip,
+                      {
+                        backgroundColor: active
+                          ? colors.commandBg
+                          : isDark
+                          ? '#071318'
+                          : '#F8FAFC',
+                        borderColor: active ? colors.command : colors.border,
+                      },
                     ]}
                   >
-                    استعلام بورد
-                  </Text>
-                </TouchableOpacity>
-
-                <TextInput
-                  value={toPersianDigits(locationInput)}
-                  onChangeText={(txt) =>
-                    setLocationDraft(toEnglishDigits(txt).replace(/\D/g, ''))
-                  }
-                  onSubmitEditing={handleApplyLocationId}
-                  keyboardType="numeric"
-                  placeholder="کد محل خدمت"
-                  placeholderTextColor={colors.textMuted}
-                  style={[
-                    styles.locIdInput,
-                    {
-                      backgroundColor: isDark ? '#071318' : '#F8FAFC',
-                      borderColor: colors.border,
-                      color: colors.text,
-                      fontFamily: Typography.fontFamily.bold,
-                    },
-                  ]}
-                />
-
-                <Text
-                  style={[
-                    styles.locIdLabel,
-                    {
-                      color: colors.textSecondary,
-                      fontFamily: Typography.fontFamily.medium,
-                    },
-                  ]}
-                >
-                  کد محل خدمت:
-                </Text>
-              </View>
-            </>
+                    <Text
+                      style={[
+                        styles.locChipText,
+                        {
+                          color: active ? colors.command : colors.textSecondary,
+                          fontFamily: active
+                            ? Typography.fontFamily.bold
+                            : Typography.fontFamily.regular,
+                        },
+                      ]}
+                    >
+                      {loc.title}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           ) : null}
         </View>
 
@@ -836,6 +758,96 @@ export default function TodayDriversScreen() {
               >
                 در حال دریافت فهرست رانندگان از بورد روزانه...
               </Text>
+            </View>
+          ) : locationError ? (
+            <View
+              style={[
+                styles.emptyStateCard,
+                {
+                  backgroundColor: isDark ? '#0D1F28' : '#FFFFFF',
+                  borderColor: '#EF4444',
+                },
+              ]}
+            >
+              <AlertTriangle size={30} color="#EF4444" />
+              <Text
+                style={[
+                  styles.emptyStateTitle,
+                  { color: colors.text, fontFamily: Typography.fontFamily.bold },
+                ]}
+              >
+                امکان دریافت اطلاعات محل خدمت وجود ندارد
+              </Text>
+              <Text
+                style={[
+                  styles.emptyStateSubtitle,
+                  { color: colors.textMuted, fontFamily: Typography.fontFamily.regular },
+                ]}
+              >
+                {locationError}
+              </Text>
+              <TouchableOpacity
+                onPress={refreshFleet}
+                style={[
+                  styles.applyLocBtn,
+                  { backgroundColor: colors.command, marginTop: 10 },
+                ]}
+              >
+                <RefreshCw size={12} color="#071318" />
+                <Text
+                  style={[
+                    styles.applyLocBtnText,
+                    { fontFamily: Typography.fontFamily.bold },
+                  ]}
+                >
+                  تلاش مجدد
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : locationsLoaded && serviceLocations.length === 0 ? (
+            <View
+              style={[
+                styles.emptyStateCard,
+                {
+                  backgroundColor: isDark ? '#0D1F28' : '#FFFFFF',
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <MapPin size={30} color={colors.gold} />
+              <Text
+                style={[
+                  styles.emptyStateTitle,
+                  { color: colors.text, fontFamily: Typography.fontFamily.bold },
+                ]}
+              >
+                محل خدمتی برای شما ثبت نشده است
+              </Text>
+              <Text
+                style={[
+                  styles.emptyStateSubtitle,
+                  { color: colors.textMuted, fontFamily: Typography.fontFamily.regular },
+                ]}
+              >
+                برای مشاهده بورد روزانه و تایید رانندگان، ابتدا باید از پنل مدیریت یک محل خدمت به حساب شما اختصاص داده شود.
+              </Text>
+              <TouchableOpacity
+                onPress={refreshFleet}
+                style={[
+                  styles.applyLocBtn,
+                  { backgroundColor: colors.command, marginTop: 10 },
+                ]}
+              >
+                <RefreshCw size={12} color="#071318" />
+                <Text
+                  style={[
+                    styles.applyLocBtnText,
+                    { fontFamily: Typography.fontFamily.bold },
+                  ]}
+                >
+                  بروزرسانی فهرست
+                </Text>
+              </TouchableOpacity>
             </View>
           ) : mainTab === 'exceptions' ? (
             exceptionsDrivers.length > 0 ? (

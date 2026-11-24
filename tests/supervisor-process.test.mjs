@@ -1,5 +1,18 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { extractOtpCodeFromSms } from '../src/utils/otp-sms.ts';
+import { validateAndBuildContactPayload } from '../src/utils/contact-form.ts';
+import {
+  resolveSelectedServiceLocationId,
+  buildConfirmAttendancePayload,
+} from '../src/utils/supervisor-locations.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '..');
 
 describe('فرایندها و استانداردهای مهندسی سرشوفر (Supervisor Engineering Verification)', () => {
   const SAMPLE_CALENDAR_ID = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
@@ -651,6 +664,151 @@ describe('فرایندها و استانداردهای مهندسی سرشوفر
           ? savedUser._isAdmin
           : savedUser.userRoles.some((ur) => String(ur?.role?.name || '').toLowerCase().includes('admin'));
       assert.equal(restoredIsAdmin, true);
+    });
+  });
+
+  describe('۱۱. دریافت محل‌های خدمت مجاز سرشوفر (my-locations) و رفتار سه حالته', () => {
+    test('حالت ۰ محل خدمت: هیچ شناسه پیش‌فرضی انتخاب نشود تا بورد یا خلاصه فراخوانی نشود', () => {
+      const selected = resolveSelectedServiceLocationId({
+        locations: [],
+        currentSelectedId: 14,
+        loginCompanyServiceId: 14,
+      });
+      assert.equal(selected, null);
+    });
+
+    test('حالت ۱ محل خدمت: همان محل خدمت خودکار انتخاب شود', () => {
+      const selected = resolveSelectedServiceLocationId({
+        locations: [{ id: 26, title: 'عصر کروز' }],
+        currentSelectedId: 14,
+        loginCompanyServiceId: 99,
+      });
+      assert.equal(selected, 26);
+    });
+
+    test('حالت بیش از ۱ محل خدمت: شناسه فعلی معتبر حفظ شود یا به شناسه لاگین / اولین مورد مجاز برگردد', () => {
+      const locations = [
+        { id: 14, title: 'صبح بهمن' },
+        { id: 26, title: 'عصر کروز' },
+      ];
+
+      // حفظ انتخاب معتبر فعلی
+      assert.equal(
+        resolveSelectedServiceLocationId({
+          locations,
+          currentSelectedId: 26,
+          loginCompanyServiceId: 14,
+        }),
+        26
+      );
+
+      // انتخاب پیش‌فرض لاگین وقتی انتخاب فعلی نامعتبر است
+      assert.equal(
+        resolveSelectedServiceLocationId({
+          locations,
+          currentSelectedId: 999,
+          loginCompanyServiceId: 26,
+        }),
+        26
+      );
+
+      // fallback به اولین محل مجاز
+      assert.equal(
+        resolveSelectedServiceLocationId({
+          locations,
+          currentSelectedId: null,
+          loginCompanyServiceId: null,
+        }),
+        14
+      );
+    });
+  });
+
+  describe('۱۲. ارسال GPS اختیاری در confirm-attendance و عدم تکمیل خودکار در جهت ورودی (Bug 2)', () => {
+    test('وقتی مختصات GPS در دسترس باشد در بدنه confirm-attendance قرار می‌گیرد و وقتی نباشد حذف می‌شود', () => {
+      const withGps = buildConfirmAttendancePayload({
+        calendarDayId: SAMPLE_CALENDAR_ID,
+        note: 'حضور راننده تایید شد',
+        isDelayed: false,
+        delayMinutes: 0,
+        latitude: 35.730988,
+        longitude: 51.373384,
+      });
+      assert.equal(withGps.latitude, 35.730988);
+      assert.equal(withGps.longitude, 51.373384);
+      assert.equal(withGps.isDelayed, undefined);
+
+      const withoutGps = buildConfirmAttendancePayload({
+        calendarDayId: SAMPLE_CALENDAR_ID,
+        note: 'تایید بدون GPS',
+        latitude: null,
+        longitude: null,
+      });
+      assert.equal(withoutGps.latitude, undefined);
+      assert.equal(withoutGps.longitude, undefined);
+    });
+
+    test('تایید حضور سرشوفر در جهت ورودی (entering=true) نباید وضعیت اجرا را پیش از راننده به Completed تغییر دهد', () => {
+      const sarshooferCtxSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/context/SarshooferContext.tsx'),
+        'utf8'
+      );
+      const endpointsSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/services/api/endpoints.ts'),
+        'utf8'
+      );
+      const indexSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/app/index.tsx'),
+        'utf8'
+      );
+
+      assert.equal(sarshooferCtxSrc.includes('d.entering === true'), false);
+      assert.equal(sarshooferCtxSrc.includes(': 14)'), false);
+      assert.ok(sarshooferCtxSrc.includes('getOptionalCurrentCoordinates'));
+      assert.ok(endpointsSrc.includes('/api/SupervisorsMobile/Trip/my-locations'));
+      assert.ok(endpointsSrc.includes('companyServiceLocationId='));
+      assert.equal(endpointsSrc.includes('CompanyServiceLocations/search'), false);
+      assert.ok(indexSrc.includes('محل خدمتی برای شما ثبت نشده است'));
+    });
+  });
+
+  describe('۱۳. استخراج کد تایید پیامکی، فرم مدیر سایت و یکپارچگی متن پشتیبانی سرشوفر', () => {
+    test('باید کد تایید ۶ رقمی را از پیامک فارسی و انگلیسی استخراج کند و شماره پشتیبانی رسمی در فایل‌ها باشد', () => {
+      assert.equal(extractOtpCodeFromSms('کد تایید گیتی‌سیر: ۸۵۸۵۸۵'), '858585');
+      assert.equal(extractOtpCodeFromSms('Code: 123456 - 02166262929'), '123456');
+
+      const contactRes = validateAndBuildContactPayload({
+        name: 'علی',
+        family: 'محمدی',
+        phoneNumber: '۰۹۱۲۳۴۵۶۷۸۹',
+        content: 'پیام تست به مدیر سایت',
+      });
+      assert.equal(contactRes.valid, true);
+      assert.equal(contactRes.payload.phoneNumber, '09123456789');
+
+      const loginSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/app/login.tsx'),
+        'utf8'
+      );
+      const quickAccessSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/components/ui/QuickAccessGrid.tsx'),
+        'utf8'
+      );
+      const sosSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/components/ui/SosEmergencyModal.tsx'),
+        'utf8'
+      );
+
+      assert.ok(loginSrc.includes('useSmsOtpAutofill'));
+      assert.ok(loginSrc.includes('۰۲۱-۶۶۲۶۲۹۲۹'));
+      assert.ok(quickAccessSrc.includes('۰۲۱-۶۶۲۶۲۹۲۹'));
+      assert.ok(sosSrc.includes('۰۲۱-۶۶۲۶۲۹۲۹'));
+
+      for (const forbidden of ['88884321', '88888888', '91000000', 'دیسپاچینگ', 'شبانه‌روزی', '۲۴ ساعته', '۳ دقیقه']) {
+        assert.equal(loginSrc.includes(forbidden), false);
+        assert.equal(quickAccessSrc.includes(forbidden), false);
+        assert.equal(sosSrc.includes(forbidden), false);
+      }
     });
   });
 });

@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from 'react';
 import {
   TodayDriverItem,
   ArrivalStatus,
@@ -18,7 +26,11 @@ import {
   getTodayExecutionSummaryApi,
   getServiceLocationsApi,
 } from '@/services/api/supervisor';
-import { Coordinates } from '@/services/location/gps';
+import {
+  Coordinates,
+  getOptionalCurrentCoordinates,
+} from '@/services/location/gps';
+import { resolveSelectedServiceLocationId } from '@/utils/supervisor-locations';
 import { toPersianDigits } from '@/utils/persian-digits';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
@@ -42,7 +54,9 @@ interface SarshooferContextValue {
   drivers: TodayDriverItem[];
   dailyBoard: SupervisorDailyBoardResult | null;
   serviceLocations: CompanyServiceLocation[];
-  companyServiceLocationId: number;
+  companyServiceLocationId: number | null;
+  locationsLoaded: boolean;
+  locationError: string | null;
   isLocationAssignedByLogin: boolean;
   canSwitchServiceLocation: boolean;
   entering: boolean | undefined;
@@ -94,33 +108,30 @@ interface SarshooferContextValue {
 const SarshooferContext = createContext<SarshooferContextValue | null>(null);
 
 export function SarshooferProvider({ children }: { children: React.ReactNode }) {
-  const { token, isAuthenticated, companyServiceId, isAdmin } = useAuth();
+  const { token, isAuthenticated, companyServiceId } = useAuth();
   const { showSuccess, showError } = useToast();
 
   const [drivers, setDrivers] = useState<TodayDriverItem[]>([]);
   const [dailyBoard, setDailyBoard] = useState<SupervisorDailyBoardResult | null>(null);
   const [serviceLocations, setServiceLocations] = useState<CompanyServiceLocation[]>([]);
-  const [customLocationId, setCustomLocationId] = useState<number | null>(null);
-  const [entering, setEntering] = useState<boolean | undefined>(undefined);
+  const [selectedLocationId, setSelectedLocationId] = useState<number | null>(null);
+  const [locationsLoaded, setLocationsLoaded] = useState<boolean>(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [entering, setEnteringState] = useState<boolean | undefined>(undefined);
 
-  const isLocationAssignedByLogin = Boolean(companyServiceId && companyServiceId > 0);
-  const canSwitchServiceLocation = Boolean(isAdmin || !isLocationAssignedByLogin);
+  const selectedLocationIdRef = useRef<number | null>(null);
+  const enteringRef = useRef<boolean | undefined>(undefined);
+  const serviceLocationsRef = useRef<CompanyServiceLocation[]>([]);
 
-  const companyServiceLocationId =
-    isLocationAssignedByLogin && !isAdmin
-      ? Number(companyServiceId)
-      : customLocationId ?? (isLocationAssignedByLogin ? Number(companyServiceId) : 14);
-  const setCompanyServiceLocationId = useCallback(
-    (id: number) => {
-      if (!canSwitchServiceLocation) return;
-      setCustomLocationId(id);
-    },
-    [canSwitchServiceLocation]
-  );
+  const isLocationAssignedByLogin =
+    serviceLocations.length === 1 ||
+    Boolean(companyServiceId && companyServiceId > 0);
+  const canSwitchServiceLocation = serviceLocations.length > 1;
+  const companyServiceLocationId = selectedLocationId;
 
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [lastCoordinates] = useState<Coordinates | null>(null);
+  const [lastCoordinates, setLastCoordinates] = useState<Coordinates | null>(null);
 
   const [savedShabas, setSavedShabas] = useState<SavedBankEntry[]>([]);
   const [savedCards, setSavedCards] = useState<SavedBankEntry[]>([]);
@@ -128,26 +139,65 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
   const [todayExecutionSummary, setTodayExecutionSummary] =
     useState<TodayExecutionSummaryResult | null>(null);
 
-  const refreshTodaySummary = useCallback(async () => {
-    if (!token || !isAuthenticated) {
-      setTodayExecutionSummary(null);
-      return;
-    }
-    try {
-      const res = await getTodayExecutionSummaryApi(token);
-      if (res?.result) {
-        setTodayExecutionSummary(res.result);
+  const refreshTodaySummary = useCallback(
+    async (explicitLocationId?: number | null) => {
+      const targetLocationId =
+        explicitLocationId !== undefined
+          ? explicitLocationId
+          : selectedLocationIdRef.current;
+
+      if (!token || !isAuthenticated || !targetLocationId) {
+        setTodayExecutionSummary(null);
+        return;
       }
-    } catch (err: any) {
-      console.log('[SarshooferContext] today-execution-summary info:', err?.message);
-    }
-  }, [token, isAuthenticated]);
+
+      try {
+        const res = await getTodayExecutionSummaryApi(token, targetLocationId);
+        if (res?.result) {
+          setTodayExecutionSummary(res.result);
+        }
+      } catch (err: any) {
+        if (err?.statusCode === 403) {
+          setTodayExecutionSummary(null);
+        }
+        console.log('[SarshooferContext] today-execution-summary info:', err?.message);
+      }
+    },
+    [token, isAuthenticated]
+  );
+
+  const loadBoardAndSummary = useCallback(
+    async (
+      targetLocationId: number,
+      targetEntering: boolean | undefined
+    ) => {
+      if (!token || !isAuthenticated) return;
+
+      setLocationError(null);
+      const { drivers: fetchedDrivers, dailyBoard: fetchedBoard } =
+        await getTodayDriverAssignmentsApi(
+          token,
+          targetLocationId,
+          targetEntering
+        );
+      setDrivers(fetchedDrivers);
+      setDailyBoard(fetchedBoard);
+      await refreshTodaySummary(targetLocationId);
+    },
+    [token, isAuthenticated, refreshTodaySummary]
+  );
 
   const loadData = useCallback(async () => {
     if (!token || !isAuthenticated) {
+      serviceLocationsRef.current = [];
+      selectedLocationIdRef.current = null;
       setDrivers([]);
       setDailyBoard(null);
       setServiceLocations([]);
+      setSelectedLocationId(null);
+      setLocationsLoaded(false);
+      setLocationError(null);
+      setTodayExecutionSummary(null);
       setLoading(false);
       setRefreshing(false);
       return;
@@ -155,51 +205,109 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
 
     try {
       setLoading(true);
-      if (canSwitchServiceLocation) {
-        getServiceLocationsApi(token)
-          .then((locs) => {
-            if (Array.isArray(locs) && locs.length > 0) {
-              setServiceLocations(locs.filter((l) => l.isActive !== false));
-            }
-          })
-          .catch(() => {});
-      } else {
-        setServiceLocations([]);
+      setLocationError(null);
+
+      const locs = await getServiceLocationsApi(token);
+      serviceLocationsRef.current = locs;
+      setServiceLocations(locs);
+      setLocationsLoaded(true);
+
+      const effectiveLocationId = resolveSelectedServiceLocationId({
+        locations: locs,
+        currentSelectedId: selectedLocationIdRef.current,
+        loginCompanyServiceId: companyServiceId,
+      });
+
+      selectedLocationIdRef.current = effectiveLocationId;
+      setSelectedLocationId(effectiveLocationId);
+
+      if (effectiveLocationId === null) {
+        setDrivers([]);
+        setDailyBoard(null);
+        setTodayExecutionSummary(null);
+        return;
       }
 
-      const { drivers: fetchedDrivers, dailyBoard: fetchedBoard } =
-        await getTodayDriverAssignmentsApi(
-          token,
-          companyServiceLocationId,
-          entering
-        );
-      setDrivers(fetchedDrivers);
-      setDailyBoard(fetchedBoard);
-      await refreshTodaySummary();
+      await loadBoardAndSummary(effectiveLocationId, enteringRef.current);
     } catch (err: any) {
       setDrivers([]);
       setDailyBoard(null);
-      showError(
-        err?.message || 'خطا در دریافت اطلاعات بورد روزانه سرشوفر از سرور.',
-        'خطای دریافت بورد روزانه'
-      );
+      setTodayExecutionSummary(null);
+      setLocationsLoaded(true);
+      const msg =
+        err?.statusCode === 403
+          ? err?.message || 'شما دسترسی مجاز برای مشاهده اطلاعات این محل خدمت را ندارید.'
+          : err?.message || 'خطا در دریافت اطلاعات بورد روزانه سرشوفر از سرور.';
+      setLocationError(msg);
+      showError(msg, 'خطای دریافت بورد روزانه');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [token, isAuthenticated, companyServiceLocationId, entering, canSwitchServiceLocation, showError, refreshTodaySummary]);
+  }, [token, isAuthenticated, companyServiceId, loadBoardAndSummary, showError]);
+
+  const setCompanyServiceLocationId = useCallback(
+    (id: number) => {
+      if (!serviceLocationsRef.current.some((loc) => loc.id === id)) {
+        return;
+      }
+      if (selectedLocationIdRef.current === id) {
+        return;
+      }
+      selectedLocationIdRef.current = id;
+      setSelectedLocationId(id);
+      setLoading(true);
+      loadBoardAndSummary(id, enteringRef.current)
+        .catch((err: any) => {
+          setDrivers([]);
+          setDailyBoard(null);
+          setTodayExecutionSummary(null);
+          const msg =
+            err?.statusCode === 403
+              ? err?.message || 'دسترسی شما به این محل خدمت مجاز نیست.'
+              : err?.message || 'خطا در دریافت بورد محل خدمت انتخابی.';
+          setLocationError(msg);
+          showError(msg, 'خطای تغییر محل خدمت');
+        })
+        .finally(() => {
+          setLoading(false);
+        });
+    },
+    [loadBoardAndSummary, showError]
+  );
+
+  const setEntering = useCallback(
+    (val: boolean | undefined) => {
+      enteringRef.current = val;
+      setEnteringState(val);
+      const targetId = selectedLocationIdRef.current;
+      if (!targetId) return;
+
+      setLoading(true);
+      loadBoardAndSummary(targetId, val)
+        .catch((err: any) => {
+          const msg = err?.message || 'خطا در بروزرسانی فیلتر جهت سرویس.';
+          showError(msg, 'خطای دریافت بورد روزانه');
+        })
+        .finally(() => {
+          setLoading(false);
+        });
+    },
+    [loadBoardAndSummary, showError]
+  );
 
   const syncBoardSilently = useCallback(async () => {
-    if (!token || !isAuthenticated) return;
+    const targetId = selectedLocationIdRef.current;
+    if (!token || !isAuthenticated || !targetId) return;
     try {
       const { drivers: fetchedDrivers, dailyBoard: fetchedBoard } =
-        await getTodayDriverAssignmentsApi(token, companyServiceLocationId, entering);
+        await getTodayDriverAssignmentsApi(token, targetId, enteringRef.current);
       setDrivers(fetchedDrivers);
       setDailyBoard(fetchedBoard);
     } catch (err: any) {
       console.log('[SarshooferContext] silent board resync info:', err?.message);
     }
-  }, [token, isAuthenticated, companyServiceLocationId, entering]);
+  }, [token, isAuthenticated]);
 
   useEffect(() => {
     let active = true;
@@ -229,13 +337,20 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
       delayMinutes?: number
     ) => {
       try {
+        const gpsCoords =
+          status === 'arrived' ? await getOptionalCurrentCoordinates() : null;
+        if (gpsCoords) {
+          setLastCoordinates(gpsCoords);
+        }
+
         const res = await submitDriverArrivalVerificationApi(
           tripWorkCalendarId,
           status,
           note,
           isDelayed,
           delayMinutes,
-          token
+          token,
+          gpsCoords
         );
 
         const resolvedNote =
@@ -243,7 +358,6 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
           (status === 'arrived'
             ? 'تأیید حضور توسط سرشوفر'
             : 'ثبت عدم حضور راننده توسط سرشوفر');
-        const nowIso = new Date().toISOString();
 
         setDrivers((prev) =>
           prev.map((d) => {
@@ -268,19 +382,6 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
               };
             }
 
-            // Entering = true => Completed (3) and endedAtUtc
-            // Entering = false => Started (1) and startedAtUtc (unless already started/completed)
-            const nextExecStatus =
-              d.entering === true
-                ? 3
-                : d.executionStatus === 3
-                ? 3
-                : 1;
-            const nextExecTitle =
-              nextExecStatus === 3
-                ? 'پایان‌یافته توسط راننده'
-                : 'در حال اجرا توسط راننده';
-
             return {
               ...d,
               arrivalStatus: 'arrived',
@@ -288,15 +389,9 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
               supervisorNote: resolvedNote,
               isDelayed: Boolean(res.isDelayed),
               delayMinutes: res.delayMinutes ?? null,
-              executionStatus: nextExecStatus,
-              executionStatusTitle: nextExecTitle,
-              startedAtUtc:
-                d.entering === false && !d.startedAtUtc ? nowIso : d.startedAtUtc,
-              endedAtUtc:
-                d.entering === true && !d.endedAtUtc ? nowIso : d.endedAtUtc,
               gpsStamp: {
-                latitude: 0,
-                longitude: 0,
+                latitude: gpsCoords?.latitude ?? 0,
+                longitude: gpsCoords?.longitude ?? 0,
                 verifiedAtTime: res.verifiedAtTime,
                 note: resolvedNote,
               },
@@ -332,6 +427,11 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
         return { succeededCount: 0, failedCount: 0 };
       }
 
+      const gpsCoords = await getOptionalCurrentCoordinates();
+      if (gpsCoords) {
+        setLastCoordinates(gpsCoords);
+      }
+
       const effectiveNote =
         note?.trim() || 'تأیید دسته‌جمعی حضور راننده توسط سرشوفر';
       const succeededIds = new Map<string, string>();
@@ -346,7 +446,8 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
             effectiveNote,
             false,
             undefined,
-            token
+            token,
+            gpsCoords
           );
           succeededIds.set(id, res.verifiedAtTime);
         } catch (err: any) {
@@ -357,22 +458,10 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
       }
 
       if (succeededIds.size > 0) {
-        const nowIso = new Date().toISOString();
         setDrivers((prev) =>
           prev.map((d) => {
             const verifiedTime = succeededIds.get(d.tripWorkCalendarId);
             if (!verifiedTime) return d;
-
-            const nextExecStatus =
-              d.entering === true
-                ? 3
-                : d.executionStatus === 3
-                ? 3
-                : 1;
-            const nextExecTitle =
-              nextExecStatus === 3
-                ? 'پایان‌یافته توسط راننده'
-                : 'در حال اجرا توسط راننده';
 
             return {
               ...d,
@@ -381,15 +470,9 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
               supervisorNote: effectiveNote,
               isDelayed: false,
               delayMinutes: null,
-              executionStatus: nextExecStatus,
-              executionStatusTitle: nextExecTitle,
-              startedAtUtc:
-                d.entering === false && !d.startedAtUtc ? nowIso : d.startedAtUtc,
-              endedAtUtc:
-                d.entering === true && !d.endedAtUtc ? nowIso : d.endedAtUtc,
               gpsStamp: {
-                latitude: 0,
-                longitude: 0,
+                latitude: gpsCoords?.latitude ?? 0,
+                longitude: gpsCoords?.longitude ?? 0,
                 verifiedAtTime: verifiedTime,
                 note: effectiveNote,
               },
@@ -402,7 +485,7 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
       const succeededCount = succeededIds.size;
       if (succeededCount > 0 && failedCount === 0) {
         showSuccess(
-          `حضور ${toPersianDigits(succeededCount)} راننده با موفقیت ثبت و تکمیل شد.`,
+          `حضور ${toPersianDigits(succeededCount)} راننده با موفقیت در سامانه ثبت شد.`,
           'تأیید یک‌باره رانندگان'
         );
       } else if (succeededCount > 0 && failedCount > 0) {
@@ -566,6 +649,8 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
       dailyBoard,
       serviceLocations,
       companyServiceLocationId,
+      locationsLoaded,
+      locationError,
       isLocationAssignedByLogin,
       canSwitchServiceLocation,
       entering,
@@ -591,10 +676,13 @@ export function SarshooferProvider({ children }: { children: React.ReactNode }) 
       dailyBoard,
       serviceLocations,
       companyServiceLocationId,
+      locationsLoaded,
+      locationError,
       isLocationAssignedByLogin,
       canSwitchServiceLocation,
       setCompanyServiceLocationId,
       entering,
+      setEntering,
       langiList,
       stats,
       todayExecutionSummary,

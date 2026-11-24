@@ -8,22 +8,16 @@ import {
   Linking,
   ScrollView,
 } from 'react-native';
-import { router } from 'expo-router';
-import { triggerImpactHaptic, triggerNotificationHaptic } from '@/utils/haptics';
+import { triggerImpactHaptic } from '@/utils/haptics';
 import { useAppTheme } from '@/context/ThemeContext';
 import { Typography, Spacing, BorderRadius } from '@/constants/theme';
 import { toPersianDigits } from '@/utils/persian-digits';
 import {
-  Calendar,
-  User,
-  BarChart3,
-  FileText,
   Clock,
   Headphones,
   X,
   Phone,
   ShieldCheck,
-  CheckCircle2,
   LucideIcon,
   Radio,
 } from 'lucide-react-native';
@@ -44,59 +38,24 @@ interface QuickAccessGridProps {
 }
 
 export function QuickAccessGrid({
-  onScrollToSchedule,
   onOpenSos,
   onOpenManagement,
-  onOpenRatings,
 }: QuickAccessGridProps) {
   const { colors } = useAppTheme();
   const [supportModalVisible, setSupportModalVisible] = useState(false);
-  const [supportConfirmed, setSupportConfirmed] = useState(false);
 
   const handleSupportPress = () => {
     triggerImpactHaptic();
-    setSupportConfirmed(false);
     setSupportModalVisible(true);
   };
 
-  const handleConfirmSupport = () => {
-    triggerNotificationHaptic('success');
-    setSupportConfirmed(true);
-    setTimeout(() => {
-      setSupportModalVisible(false);
-      setSupportConfirmed(false);
-    }, 2000);
-  };
-
-  // 8 Exact items from the reference Figma design:
-  // Row 1 (RTL): تقویم کاری, کارت راننده, سفرهای من, عملکرد من
-  // Row 2 (RTL): مدارک, برنامه امروز, پشتیبانی, تاریخچه
+  // Three essential quick-access tiles (3-column RTL row)
   const ITEMS: QuickAccessItem[] = [
     {
-      id: 'calendar',
-      title: 'تقویم کاری',
-      icon: Calendar,
-      bgColor: '#F59E0B', // Warm Amber / Gold
-      action: () => {
-        triggerImpactHaptic();
-        router.navigate('/calendar' as any);
-      },
-    },
-    {
-      id: 'driver_card',
-      title: 'کارت راننده',
-      icon: User,
-      bgColor: '#3B82F6', // Vibrant Blue
-      action: () => {
-        triggerImpactHaptic();
-        router.navigate('/profile' as any);
-      },
-    },
-    {
       id: 'management',
-      title: 'ارتباط با مدیریت',
+      title: 'ارتباط با مدیر سایت',
       icon: ShieldCheck,
-      bgColor: '#8B5CF6', // Purple
+      bgColor: '#8B5CF6',
       action: () => {
         triggerImpactHaptic();
         if (onOpenManagement) onOpenManagement();
@@ -104,54 +63,20 @@ export function QuickAccessGrid({
     },
     {
       id: 'sos',
-      title: 'امداد SOS',
+      title: 'امداد فوری',
       icon: Radio,
-      bgColor: '#EF4444', // Red Alert
+      bgColor: '#EF4444',
       action: () => {
         triggerImpactHaptic();
         if (onOpenSos) onOpenSos();
       },
     },
     {
-      id: 'documents',
-      title: 'مدارک',
-      icon: FileText,
-      bgColor: '#06B6D4', // Cyan / Teal
-      action: () => {
-        triggerImpactHaptic();
-        router.navigate('/profile' as any);
-      },
-    },
-    {
-      id: 'today_schedule',
-      title: 'برنامه امروز',
-      icon: Clock,
-      bgColor: '#F97316', // Orange
-      action: () => {
-        triggerImpactHaptic();
-        onScrollToSchedule?.();
-      },
-    },
-    {
       id: 'support',
       title: 'پشتیبانی',
       icon: Headphones,
-      bgColor: '#EC4899', // Pink / Magenta
+      bgColor: '#EC4899',
       action: handleSupportPress,
-    },
-    {
-      id: 'ratings',
-      title: 'نظرسنجی و آمار',
-      icon: BarChart3,
-      bgColor: '#10B981', // Emerald / Teal
-      action: () => {
-        triggerImpactHaptic();
-        if (onOpenRatings) {
-          onOpenRatings();
-        } else {
-          router.navigate('/ratings' as any);
-        }
-      },
     },
   ];
 
@@ -272,7 +197,7 @@ export function QuickAccessGrid({
                     { color: colors.text, fontFamily: Typography.fontFamily.bold },
                   ]}
                 >
-                  پشتیبانی و مرکز عملیات گیتی‌سیر
+                  پشتیبانی گیتی‌سیر
                 </Text>
                 <View style={[styles.goldBar, { backgroundColor: colors.gold }]} />
               </View>
@@ -282,115 +207,72 @@ export function QuickAccessGrid({
               contentContainerStyle={styles.modalContent}
               showsVerticalScrollIndicator={false}
             >
-              {supportConfirmed ? (
-                <View style={styles.confirmedBox}>
-                  <CheckCircle2 size={42} color={colors.success} />
-                  <Text
-                    style={[
-                      styles.confirmedTitle,
-                      { color: colors.success, fontFamily: Typography.fontFamily.bold },
-                    ]}
-                  >
-                    پیام شما به مرکز عملیات ارسال شد
-                  </Text>
-                  <Text
-                    style={[
-                      styles.confirmedDesc,
-                      {
-                        color: colors.textSecondary,
-                        fontFamily: Typography.fontFamily.regular,
-                      },
-                    ]}
-                  >
-                    کارشناس دیسپاچینگ ظرف کمتر از ۳ دقیقه با شماره شما تماس خواهد گرفت.
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.supportOptions}>
-                  <View
-                    style={[
-                      styles.infoBanner,
-                      { backgroundColor: colors.goldBg, borderColor: colors.gold },
-                    ]}
-                  >
-                    <Headphones size={18} color={colors.gold} />
-                    <View style={styles.bannerText}>
-                      <Text
-                        style={[
-                          styles.bannerTitle,
-                          { color: colors.text, fontFamily: Typography.fontFamily.bold },
-                        ]}
-                      >
-                        پشتیبانی شبانه‌روزی رانندگان گیتی‌سیر
-                      </Text>
-                      <Text
-                        style={[
-                          styles.bannerSubtitle,
-                          {
-                            color: colors.textMuted,
-                            fontFamily: Typography.fontFamily.regular,
-                          },
-                        ]}
-                      >
-                        پاسخگویی آنی به درخواست‌های ناوگان و موارد اضطراری سفر
-                      </Text>
-                    </View>
-                  </View>
-
-                  <Pressable
-                    onPress={() => Linking.openURL('tel:02188884321').catch(() => {})}
-                    style={[
-                      styles.contactOption,
-                      { backgroundColor: colors.cardSubtle, borderColor: colors.border },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.callIconBox,
-                        { backgroundColor: colors.success },
-                      ]}
-                    >
-                      <Phone size={16} color="#FFFFFF" />
-                    </View>
-                    <View style={styles.contactTextCol}>
-                      <Text
-                        style={[
-                          styles.contactTitle,
-                          { color: colors.text, fontFamily: Typography.fontFamily.bold },
-                        ]}
-                      >
-                        تماس تلفنی با دیسپاچینگ مرکزی
-                      </Text>
-                      <Text
-                        style={[
-                          styles.contactNumber,
-                          { color: colors.gold, fontFamily: Typography.fontFamily.medium },
-                        ]}
-                      >
-                        {toPersianDigits('021-88884321')}
-                      </Text>
-                    </View>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={handleConfirmSupport}
-                    style={[
-                      styles.sendRequestBtn,
-                      { backgroundColor: colors.gold },
-                    ]}
-                  >
-                    <ShieldCheck size={16} color="#0B0F19" />
+              <View style={styles.supportOptions}>
+                <View
+                  style={[
+                    styles.infoBanner,
+                    { backgroundColor: colors.goldBg, borderColor: colors.gold },
+                  ]}
+                >
+                  <Clock size={18} color={colors.gold} />
+                  <View style={styles.bannerText}>
                     <Text
                       style={[
-                        styles.sendRequestText,
-                        { color: '#0B0F19', fontFamily: Typography.fontFamily.bold },
+                        styles.bannerTitle,
+                        { color: colors.text, fontFamily: Typography.fontFamily.bold },
                       ]}
                     >
-                      درخواست تماس فوری از طرف مرکز
+                      پشتیبانی شرکت گیتی‌سیر دوستان
                     </Text>
-                  </Pressable>
+                    <Text
+                      style={[
+                        styles.bannerSubtitle,
+                        {
+                          color: colors.textMuted,
+                          fontFamily: Typography.fontFamily.regular,
+                        },
+                      ]}
+                    >
+                      پاسخگویی در روزهای شنبه تا چهارشنبه ۸:۳۰ الی ۱۷:۰۰ و در روز پنجشنبه ۸:۳۰ الی ۱۳:۰۰
+                    </Text>
+                  </View>
                 </View>
-              )}
+
+                <Pressable
+                  onPress={() => Linking.openURL('tel:02166262929').catch(() => {})}
+                  style={[
+                    styles.contactOption,
+                    { backgroundColor: colors.cardSubtle, borderColor: colors.border },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.callIconBox,
+                      { backgroundColor: colors.success },
+                    ]}
+                  >
+                    <Phone size={16} color="#FFFFFF" />
+                  </View>
+                  <View style={styles.contactTextCol}>
+                    <Text
+                      style={[
+                        styles.contactTitle,
+                        { color: colors.text, fontFamily: Typography.fontFamily.bold },
+                      ]}
+                    >
+                      تماس با شرکت گیتی‌سیر دوستان
+                    </Text>
+                    <Text
+                      style={[
+                        styles.contactNumber,
+                        { color: colors.gold, fontFamily: Typography.fontFamily.medium },
+                      ]}
+                    >
+                      {toPersianDigits('۰۲۱-۶۶۲۶۲۹۲۹')}
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
             </ScrollView>
           </View>
         </View>
@@ -439,7 +321,7 @@ const styles = StyleSheet.create({
     rowGap: 14,
   },
   itemWrapper: {
-    width: '23%',
+    width: '31%',
     alignItems: 'center',
     justifyContent: 'center',
   },

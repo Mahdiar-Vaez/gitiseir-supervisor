@@ -48,3 +48,54 @@ export async function getCurrentCoordinates(): Promise<Coordinates> {
     return DEFAULT_COORDINATES;
   }
 }
+
+/**
+ * Safely tries to obtain real device coordinates without throwing or stalling UI actions.
+ * Returns null instead of dummy fallback coordinates when permission is denied or GPS is unavailable.
+ */
+export async function getOptionalCurrentCoordinates(
+  timeoutMs = 3500
+): Promise<Coordinates | null> {
+  try {
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') {
+      return null;
+    }
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const location = await Promise.race([
+        Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        }),
+        new Promise<null>((resolve) => {
+          timeoutId = setTimeout(() => resolve(null), timeoutMs);
+        }),
+      ]);
+
+      if (location?.coords) {
+        return {
+          latitude: Number(location.coords.latitude.toFixed(6)),
+          longitude: Number(location.coords.longitude.toFixed(6)),
+        };
+      }
+    } finally {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+    }
+
+    const lastKnown = await Location.getLastKnownPositionAsync();
+    if (lastKnown?.coords) {
+      return {
+        latitude: Number(lastKnown.coords.latitude.toFixed(6)),
+        longitude: Number(lastKnown.coords.longitude.toFixed(6)),
+      };
+    }
+
+    return null;
+  } catch (error: any) {
+    console.log('[GPS] Optional coordinates unavailable:', error?.message);
+    return null;
+  }
+}

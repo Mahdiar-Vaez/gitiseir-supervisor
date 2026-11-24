@@ -229,8 +229,14 @@ export interface DayTripGridItem {
   canSetTemporaryDriver: boolean;
 }
 
+export interface MyServiceLocationItem {
+  companyServiceLocationId: number;
+  title: string;
+}
+
 export interface CompanyServiceLocation {
   id: number;
+  companyServiceLocationId?: number;
   title: string;
   companyName?: string | null;
   isActive?: boolean;
@@ -328,9 +334,11 @@ export interface SupervisorDailyBoardResult {
 
 export interface ConfirmAttendanceRequest {
   calendarDayId: string;
-  note: string;
+  note?: string | null;
   isDelayed?: boolean;
   delayMinutes?: number;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface MarkDriverAbsentRequest {
@@ -481,4 +489,15 @@ export interface CreateLangiPayload {
   cardAccountNumber: string;
   cardNumber: string;
   reason: string;
+}
+
+/**
+ * Request body for POST /api/Contacts (ارتباط با مدیر سایت)
+ */
+export interface CreateContactPayload {
+  name: string;
+  family: string;
+  content: string;
+  phoneNumber?: string;
+  email?: string;
 }

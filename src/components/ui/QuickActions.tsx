@@ -46,8 +46,8 @@ const QUICK_ACTIONS: ActionItem[] = [
   },
   {
     id: 'support',
-    title: 'تماس با مرکز',
-    badge: '۲۴/۷',
+    title: 'پشتیبانی',
+    badge: 'اداری',
     icon: PhoneCall,
     colorType: 'success',
   },
@@ -352,7 +352,7 @@ export function QuickActions() {
                           { color: colors.success, fontFamily: Typography.fontFamily.bold },
                         ]}
                       >
-                        پشتیبانی ۲۴ ساعته ناوگان فعال است
+                        پشتیبانی شرکت گیتی‌سیر دوستان
                       </Text>
                       <Text
                         style={[
@@ -363,14 +363,14 @@ export function QuickActions() {
                           },
                         ]}
                       >
-                        پاسخگویی آنی به درخواست‌های ناوگان بین‌شهری و سرویس‌های فعال
+                        پاسخگویی در روزهای شنبه تا چهارشنبه ۸:۳۰ الی ۱۷:۰۰ و در روز پنجشنبه ۸:۳۰ الی ۱۳:۰۰
                       </Text>
                     </View>
                   </View>
 
                   <View style={styles.contactList}>
                     <Pressable
-                      onPress={() => Linking.openURL('tel:02188884321').catch(() => {})}
+                      onPress={() => Linking.openURL('tel:02166262929').catch(() => {})}
                       style={[
                         styles.contactCard,
                         { backgroundColor: colors.cardSubtle, borderColor: colors.border },
@@ -391,7 +391,7 @@ export function QuickActions() {
                             { color: colors.text, fontFamily: Typography.fontFamily.bold },
                           ]}
                         >
-                          مرکز دیسپاچینگ و اعزام مرکزی
+                          تماس با شرکت گیتی‌سیر دوستان
                         </Text>
                         <Text
                           style={[
@@ -399,42 +399,7 @@ export function QuickActions() {
                             { color: colors.gold, fontFamily: Typography.fontFamily.medium },
                           ]}
                         >
-                          {toPersianDigits('021-88884321')}
-                        </Text>
-                      </View>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() => Linking.openURL('tel:02188880000').catch(() => {})}
-                      style={[
-                        styles.contactCard,
-                        { backgroundColor: colors.cardSubtle, borderColor: colors.border },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.callActionIcon,
-                          { backgroundColor: colors.gold },
-                        ]}
-                      >
-                        <Phone size={16} color="#0B0F19" />
-                      </View>
-                      <View style={styles.contactDetails}>
-                        <Text
-                          style={[
-                            styles.contactTitle,
-                            { color: colors.text, fontFamily: Typography.fontFamily.bold },
-                          ]}
-                        >
-                          سرپرست خط و امور رانندگان
-                        </Text>
-                        <Text
-                          style={[
-                            styles.contactPhone,
-                            { color: colors.gold, fontFamily: Typography.fontFamily.medium },
-                          ]}
-                        >
-                          {toPersianDigits('021-88880000')}
+                          {toPersianDigits('۰۲۱-۶۶۲۶۲۹۲۹')}
                         </Text>
                       </View>
                     </Pressable>

@@ -1,5 +1,6 @@
 import { apiClient } from './client';
 import { API_ENDPOINTS } from './endpoints';
+import { buildConfirmAttendancePayload } from '@/utils/supervisor-locations';
 import {
   ApiResponse,
   CompanyServiceLocation,
@@ -10,20 +11,15 @@ import {
   TodayExecutionSummaryResult,
 } from './types';
 
+/**
+ * Fetch service locations assigned to the logged-in supervisor (or all active locations for SuperAdmin).
+ * Endpoint: GET /api/SupervisorsMobile/Trip/my-locations
+ */
 export async function getServiceLocationsApi(
   token?: string | null
 ): Promise<CompanyServiceLocation[]> {
-  const body = {
-    sortBy: [{ field: 'title', ascending: true }],
-    filters: [],
-    groupingCriteria: { field: '' },
-    step: 1,
-    stepSize: 500,
-  };
-
-  const res = await apiClient<any>(API_ENDPOINTS.SUPERVISOR.SEARCH_SERVICE_LOCATIONS, {
-    method: 'POST',
-    body: JSON.stringify(body),
+  const res = await apiClient<any>(API_ENDPOINTS.SUPERVISOR.MY_LOCATIONS, {
+    method: 'GET',
     token,
   });
 
@@ -33,13 +29,30 @@ export async function getServiceLocationsApi(
     ? res.result.items
     : [];
 
-  return rawItems.map((item: any) => ({
-    id: Number(item.id ?? item.Id ?? 0),
-    title: String(item.title ?? item.Title ?? `محل خدمت ${item.id}`),
-    companyName:
-      item.company?.name ?? item.companyName ?? item.CompanyName ?? null,
-    isActive: item.isActive ?? true,
-  }));
+  return rawItems
+    .map((item: any) => {
+      const locationId = Number(
+        item.companyServiceLocationId ??
+          item.CompanyServiceLocationId ??
+          item.id ??
+          item.Id ??
+          0
+      );
+      if (!locationId || Number.isNaN(locationId)) {
+        return null;
+      }
+      return {
+        id: locationId,
+        companyServiceLocationId: locationId,
+        title: String(item.title ?? item.Title ?? `محل خدمت ${locationId}`),
+        companyName:
+          item.company?.name ?? item.companyName ?? item.CompanyName ?? null,
+        isActive: item.isActive ?? true,
+      };
+    })
+    .filter((loc: CompanyServiceLocation | null): loc is CompanyServiceLocation =>
+      Boolean(loc && loc.isActive !== false)
+    );
 }
 
 export async function getSupervisorDailyBoardApi(
@@ -61,18 +74,7 @@ export async function confirmAttendanceApi(
   payload: ConfirmAttendanceRequest,
   token?: string | null
 ): Promise<ApiResponse<any>> {
-  const hasValidDelay =
-    Boolean(payload.isDelayed) && Number(payload.delayMinutes) > 0;
-
-  const requestBody: Record<string, any> = {
-    calendarDayId: payload.calendarDayId,
-    note: payload.note || '',
-  };
-
-  if (hasValidDelay) {
-    requestBody.isDelayed = true;
-    requestBody.delayMinutes = Math.round(Number(payload.delayMinutes));
-  }
+  const requestBody = buildConfirmAttendancePayload(payload);
 
   return await apiClient<any>(API_ENDPOINTS.SUPERVISOR.CONFIRM_ATTENDANCE, {
     method: 'POST',
@@ -101,13 +103,14 @@ export async function markDriverAbsentApi(
 
 /**
  * Fetch Today's Shift Execution Live Monitoring Summary
- * Endpoint: GET /api/SupervisorsMobile/Trip/today-execution-summary
+ * Endpoint: GET /api/SupervisorsMobile/Trip/today-execution-summary[?companyServiceLocationId={id}]
  */
 export async function getTodayExecutionSummaryApi(
-  token?: string | null
+  token?: string | null,
+  companyServiceLocationId?: number | null
 ): Promise<ApiResponse<TodayExecutionSummaryResult>> {
   return await apiClient<TodayExecutionSummaryResult>(
-    API_ENDPOINTS.SUPERVISOR.TODAY_EXECUTION_SUMMARY,
+    API_ENDPOINTS.SUPERVISOR.TODAY_EXECUTION_SUMMARY(companyServiceLocationId),
     {
       method: 'GET',
       token,

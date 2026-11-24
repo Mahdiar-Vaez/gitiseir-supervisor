@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -10,11 +10,16 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
 } from 'react-native';
 import { triggerNotificationHaptic } from '@/utils/haptics';
 import { useAppTheme } from '@/context/ThemeContext';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
 import { Typography, Spacing, BorderRadius } from '@/constants/theme';
 import { toPersianDigits } from '@/utils/persian-digits';
+import { submitContactMessageApi } from '@/services/api/contact';
+import { validateAndBuildContactPayload } from '@/utils/contact-form';
 import {
   Send,
   X,
@@ -49,40 +54,102 @@ export function ManagementContactModal({
   onClose,
 }: ManagementContactModalProps) {
   const { colors, isDark } = useAppTheme();
+  const { token, user } = useAuth();
+  const { showSuccess, showError } = useToast();
 
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [familyDraft, setFamilyDraft] = useState<string | null>(null);
+  const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
+  const [email, setEmail] = useState<string>('');
   const [subject, setSubject] = useState<SubjectType>('suggestion');
   const [message, setMessage] = useState<string>('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
 
+  const name = nameDraft ?? (user?.name ?? '');
+  const family = familyDraft ?? (user?.family ?? '');
+  const phoneNumber = phoneDraft ?? (user?.phoneNumber ?? '');
+
+  const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimeoutRef.current) {
+        clearTimeout(closeTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const resetForm = () => {
-    setMessage('');
+    setNameDraft(null);
+    setFamilyDraft(null);
+    setPhoneDraft(null);
+    setEmail('');
     setSubject('suggestion');
+    setMessage('');
+    setErrorMessage(null);
     setIsSubmitted(false);
     setIsSubmitting(false);
   };
 
   const handleClose = () => {
+    if (closeTimeoutRef.current) {
+      clearTimeout(closeTimeoutRef.current);
+      closeTimeoutRef.current = null;
+    }
+    if (isSubmitting) return;
     resetForm();
     onClose();
   };
 
   const handleSubmit = async () => {
-    if (!message.trim()) return;
+    if (isSubmitting) return;
+
+    const selectedSubject = SUBJECT_OPTIONS.find((item) => item.id === subject);
+    const validation = validateAndBuildContactPayload({
+      name,
+      family,
+      content: message,
+      phoneNumber,
+      email,
+      subjectLabel: selectedSubject?.label,
+    });
+
+    if (!validation.valid || !validation.payload) {
+      const msg = validation.errorMessage || 'لطفاً اطلاعات فرم را کامل وارد کنید.';
+      setErrorMessage(msg);
+      showError('اطلاعات ناقص', msg);
+      triggerNotificationHaptic('warning');
+      return;
+    }
 
     setIsSubmitting(true);
-    // Simulate direct dispatch to management endpoint
-    setTimeout(() => {
-      setIsSubmitting(false);
+    setErrorMessage(null);
+
+    try {
+      await submitContactMessageApi(validation.payload, token);
       setIsSubmitted(true);
+      showSuccess('ارسال پیام', 'پیام شما برای مدیر سایت با موفقیت ثبت شد.');
       triggerNotificationHaptic('success');
-      setTimeout(() => {
-        handleClose();
+      closeTimeoutRef.current = setTimeout(() => {
+        resetForm();
+        onClose();
       }, 1600);
-    }, 800);
+    } catch (err: any) {
+      const msg =
+        err?.message || 'خطا در ارسال پیام به سرور. لطفاً دوباره تلاش کنید.';
+      setErrorMessage(msg);
+      showError('خطا در ارسال پیام', err);
+      triggerNotificationHaptic('error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (!visible) return null;
+
+  const inputBg = isDark ? '#0B0F19' : '#F8FAFC';
 
   return (
     <Modal
@@ -110,6 +177,7 @@ export function ManagementContactModal({
           <View style={styles.header}>
             <TouchableOpacity
               onPress={handleClose}
+              disabled={isSubmitting}
               style={[
                 styles.closeBtn,
                 { backgroundColor: isDark ? '#1F2937' : '#F3F4F6' },
@@ -126,7 +194,7 @@ export function ManagementContactModal({
                   { color: colors.gold, fontFamily: Typography.fontFamily.bold },
                 ]}
               >
-                ارتباط مستقیم با مدیریت
+                ارتباط با مدیر سایت
               </Text>
               <ShieldCheck size={18} color={colors.gold} style={{ marginLeft: 6 }} />
             </View>
@@ -134,7 +202,11 @@ export function ManagementContactModal({
 
           {isSubmitted ? (
             <View style={styles.successBox}>
-              <CheckCircle2 size={46} color={colors.success} style={{ marginBottom: 10 }} />
+              <CheckCircle2
+                size={46}
+                color={colors.success}
+                style={{ marginBottom: 10 }}
+              />
               <Text
                 style={[
                   styles.successTitle,
@@ -146,22 +218,176 @@ export function ManagementContactModal({
               <Text
                 style={[
                   styles.successSub,
-                  { color: colors.textSecondary, fontFamily: Typography.fontFamily.regular },
+                  {
+                    color: colors.textSecondary,
+                    fontFamily: Typography.fontFamily.regular,
+                  },
                 ]}
               >
-                این پیام محرمانه مستقیماً به دست مدیریت خواهد رسید.
+                پیام شما در سامانه برای مدیر سایت ارسال گردید.
               </Text>
             </View>
           ) : (
-            <>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
               <Text
                 style={[
                   styles.subtitle,
-                  { color: colors.textSecondary, fontFamily: Typography.fontFamily.regular },
+                  {
+                    color: colors.textSecondary,
+                    fontFamily: Typography.fontFamily.regular,
+                  },
                 ]}
               >
-                انتقادات، پیشنهادات یا گزارش‌های خود را مستقیماً به گوش مدیریت ارشد برسانید.
+                پیام، پیشنهاد یا گزارش خود را برای مدیر سایت ارسال کنید.
               </Text>
+
+              {/* First & Last Name */}
+              <View style={styles.rowFields}>
+                <View style={styles.halfField}>
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.textSecondary,
+                        fontFamily: Typography.fontFamily.medium,
+                      },
+                    ]}
+                  >
+                    نام خانوادگی
+                  </Text>
+                  <TextInput
+                    value={family}
+                    onChangeText={(txt) => {
+                      setErrorMessage(null);
+                      setFamilyDraft(txt);
+                    }}
+                    placeholder="نام خانوادگی"
+                    placeholderTextColor={colors.textMuted}
+                    editable={!isSubmitting}
+                    textAlign="right"
+                    style={[
+                      styles.smallInput,
+                      {
+                        backgroundColor: inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                        fontFamily: Typography.fontFamily.regular,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={styles.halfField}>
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.textSecondary,
+                        fontFamily: Typography.fontFamily.medium,
+                      },
+                    ]}
+                  >
+                    نام
+                  </Text>
+                  <TextInput
+                    value={name}
+                    onChangeText={(txt) => {
+                      setErrorMessage(null);
+                      setNameDraft(txt);
+                    }}
+                    placeholder="نام"
+                    placeholderTextColor={colors.textMuted}
+                    editable={!isSubmitting}
+                    textAlign="right"
+                    style={[
+                      styles.smallInput,
+                      {
+                        backgroundColor: inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                        fontFamily: Typography.fontFamily.regular,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              {/* Phone & Optional Email */}
+              <View style={styles.rowFields}>
+                <View style={styles.halfField}>
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.textSecondary,
+                        fontFamily: Typography.fontFamily.medium,
+                      },
+                    ]}
+                  >
+                    ایمیل (اختیاری)
+                  </Text>
+                  <TextInput
+                    value={email}
+                    onChangeText={(txt) => {
+                      setErrorMessage(null);
+                      setEmail(txt);
+                    }}
+                    placeholder="اختیاری"
+                    placeholderTextColor={colors.textMuted}
+                    editable={!isSubmitting}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    textAlign="left"
+                    style={[
+                      styles.smallInput,
+                      {
+                        backgroundColor: inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                        fontFamily: Typography.fontFamily.regular,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={styles.halfField}>
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.textSecondary,
+                        fontFamily: Typography.fontFamily.medium,
+                      },
+                    ]}
+                  >
+                    شماره تماس
+                  </Text>
+                  <TextInput
+                    value={phoneNumber}
+                    onChangeText={(txt) => {
+                      setErrorMessage(null);
+                      setPhoneDraft(txt);
+                    }}
+                    placeholder="۰۹۱۲..."
+                    placeholderTextColor={colors.textMuted}
+                    editable={!isSubmitting}
+                    keyboardType="phone-pad"
+                    textAlign="right"
+                    style={[
+                      styles.smallInput,
+                      {
+                        backgroundColor: inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                        fontFamily: Typography.fontFamily.regular,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
 
               {/* Subject Chips */}
               <View style={styles.chipsRow}>
@@ -172,6 +398,7 @@ export function ManagementContactModal({
                     <TouchableOpacity
                       key={item.id}
                       onPress={() => setSubject(item.id)}
+                      disabled={isSubmitting}
                       activeOpacity={0.7}
                       style={[
                         styles.chip,
@@ -215,16 +442,20 @@ export function ManagementContactModal({
                 style={[
                   styles.inputBox,
                   {
-                    backgroundColor: isDark ? '#0B0F19' : '#F8FAFC',
+                    backgroundColor: inputBg,
                     borderColor: colors.border,
                   },
                 ]}
               >
                 <TextInput
                   value={message}
-                  onChangeText={setMessage}
+                  onChangeText={(txt) => {
+                    setErrorMessage(null);
+                    setMessage(txt);
+                  }}
                   placeholder="متن پیام خود را اینجا بنویسید..."
                   placeholderTextColor={colors.textMuted}
+                  editable={!isSubmitting}
                   multiline
                   maxLength={400}
                   textAlign="right"
@@ -237,15 +468,26 @@ export function ManagementContactModal({
                     },
                   ]}
                 />
-                <Text
-                  style={[
-                    styles.charCounter,
-                    { color: colors.textMuted },
-                  ]}
-                >
+                <Text style={[styles.charCounter, { color: colors.textMuted }]}>
                   {toPersianDigits(`${message.length} / ۴۰۰`)}
                 </Text>
               </View>
+
+              {errorMessage ? (
+                <View style={styles.errorBanner}>
+                  <Text
+                    style={[
+                      styles.errorText,
+                      {
+                        color: colors.danger,
+                        fontFamily: Typography.fontFamily.medium,
+                      },
+                    ]}
+                  >
+                    {errorMessage}
+                  </Text>
+                </View>
+              ) : null}
 
               {/* Action Buttons */}
               <View style={styles.footerRow}>
@@ -290,19 +532,23 @@ export function ManagementContactModal({
                     },
                   ]}
                   onPress={handleClose}
+                  disabled={isSubmitting}
                   activeOpacity={0.8}
                 >
                   <Text
                     style={[
                       styles.cancelBtnText,
-                      { color: colors.text, fontFamily: Typography.fontFamily.bold },
+                      {
+                        color: colors.text,
+                        fontFamily: Typography.fontFamily.bold,
+                      },
                     ]}
                   >
                     انصراف
                   </Text>
                 </TouchableOpacity>
               </View>
-            </>
+            </ScrollView>
           )}
         </View>
       </KeyboardAvoidingView>
@@ -324,6 +570,7 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '88%',
     borderRadius: BorderRadius.lg,
     borderWidth: 1.5,
     padding: Spacing.md,
@@ -358,6 +605,26 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginBottom: Spacing.sm + 2,
   },
+  rowFields: {
+    flexDirection: 'row-reverse',
+    gap: 8,
+    marginBottom: Spacing.sm,
+  },
+  halfField: {
+    flex: 1,
+  },
+  fieldLabel: {
+    fontSize: 11,
+    textAlign: 'right',
+    marginBottom: 4,
+  },
+  smallInput: {
+    height: 38,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 12.5,
+  },
   chipsRow: {
     flexDirection: 'row-reverse',
     justifyContent: 'space-between',
@@ -381,9 +648,9 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
     borderWidth: 1,
     padding: Spacing.sm,
-    height: 115,
+    height: 110,
     justifyContent: 'space-between',
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm + 2,
   },
   textInput: {
     flex: 1,
@@ -394,6 +661,14 @@ const styles = StyleSheet.create({
   charCounter: {
     fontSize: 10.5,
     alignSelf: 'flex-start',
+  },
+  errorBanner: {
+    marginBottom: Spacing.sm,
+    paddingHorizontal: 6,
+  },
+  errorText: {
+    fontSize: 11.5,
+    textAlign: 'right',
   },
   footerRow: {
     flexDirection: 'row-reverse',

@@ -301,13 +301,13 @@ export function mapBackendTripToDriverItem(
  */
 export async function getTodayDriverAssignmentsApi(
   token?: string | null,
-  companyServiceLocationId = 14,
+  companyServiceLocationId?: number | null,
   entering?: boolean
 ): Promise<{
   drivers: TodayDriverItem[];
   dailyBoard: SupervisorDailyBoardResult | null;
 }> {
-  if (!token) {
+  if (!token || !companyServiceLocationId) {
     return { drivers: [], dailyBoard: null };
   }
 
@@ -335,7 +335,7 @@ export async function getTodayDriverAssignmentsApi(
 /**
  * Confirm Driver Attendance via Supervisor endpoint:
  * POST /api/SupervisorsMobile/Trip/confirm-attendance
- * Request body: { calendarDayId, note, isDelayed, delayMinutes }
+ * Request body: { calendarDayId, note, isDelayed, delayMinutes, latitude, longitude }
  */
 export async function submitDriverArrivalVerificationApi(
   tripWorkCalendarId: string,
@@ -343,7 +343,8 @@ export async function submitDriverArrivalVerificationApi(
   note?: string,
   isDelayed?: boolean,
   delayMinutes?: number,
-  token?: string | null
+  token?: string | null,
+  coordinates?: { latitude: number; longitude: number } | null
 ): Promise<{
   success: boolean;
   message: string;
@@ -380,6 +381,12 @@ export async function submitDriverArrivalVerificationApi(
       note: effectiveNote,
       ...(hasValidDelay
         ? { isDelayed: true, delayMinutes: validDelayMinutes }
+        : {}),
+      ...(coordinates
+        ? {
+            latitude: coordinates.latitude,
+            longitude: coordinates.longitude,
+          }
         : {}),
     },
     token

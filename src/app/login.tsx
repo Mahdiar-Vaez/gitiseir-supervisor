@@ -31,6 +31,7 @@ import { useAppTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useOtpTimer } from '@/hooks/useOtpTimer';
+import { useSmsOtpAutofill } from '@/hooks/useSmsOtpAutofill';
 import {
   normalizeDigits,
   normalizeIranMobile,
@@ -57,6 +58,15 @@ export default function LoginScreen() {
 
   const otpInputRef = useRef<any>(null);
   const scrollViewRef = useRef<any>(null);
+  const autoSubmitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoSubmitTimeoutRef.current) {
+        clearTimeout(autoSubmitTimeoutRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -91,15 +101,28 @@ export default function LoginScreen() {
 
   const handleOtpChange = (val: string) => {
     setErrorMessage(null);
+    if (autoSubmitTimeoutRef.current) {
+      clearTimeout(autoSubmitTimeoutRef.current);
+      autoSubmitTimeoutRef.current = null;
+    }
+
     const cleaned = normalizeDigits(val).replace(/\D/g, '').slice(0, 6);
     setOtpInput(cleaned);
 
     if (cleaned.length === 6 && !isSubmitting && !isLocked) {
-      setTimeout(() => {
+      autoSubmitTimeoutRef.current = setTimeout(() => {
         handleVerifyOtp(cleaned);
       }, 150);
     }
   };
+
+  const { restartConsent } = useSmsOtpAutofill({
+    active: step === 'otp',
+    expectedLength: 6,
+    onCodeReceived: (code) => {
+      handleOtpChange(code);
+    },
+  });
 
   const handleRequestOtp = async () => {
     if (isSubmitting) return;
@@ -125,11 +148,15 @@ export default function LoginScreen() {
     try {
       const res = await sendOtp(normalized);
       if (res.success) {
+        const wasAlreadyOtp = step === 'otp';
         setSuccessMessage(res.message);
         showSuccess('ارسال کد تایید', res.message || 'کد تایید پیامک شد.');
         startCooldown(120);
         setStep('otp');
         setOtpInput('');
+        if (wasAlreadyOtp) {
+          restartConsent();
+        }
         triggerNotificationHaptic(Haptics.NotificationFeedbackType.Success);
         setTimeout(() => {
           otpInputRef.current?.focus();
@@ -482,6 +509,7 @@ export default function LoginScreen() {
                     textContentType="oneTimeCode"
                     autoComplete="sms-otp"
                     inputMode="numeric"
+                    caretHidden
                     maxLength={6}
                     onFocus={() => {
                       setIsInputFocused(true);
@@ -546,7 +574,7 @@ export default function LoginScreen() {
             {!isKeyboardOpen && (
               <View style={styles.footerNote}>
                 <Text style={[styles.footerText, { color: colors.textSecondary }]}>
-                  پشتیبانی گیتی‌سیر: ۰۲۱-۸۸۸۸۸۸۸۸
+                  تماس با شرکت گیتی‌سیر دوستان: ۰۲۱-۶۶۲۶۲۹۲۹
                 </Text>
               </View>
             )}
@@ -765,7 +793,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    opacity: 0,
+    opacity: 0.02,
+    color: 'transparent',
   },
   timerRow: {
     alignItems: 'center',
