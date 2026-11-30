@@ -5,11 +5,45 @@ import {
   ApiResponse,
   CompanyServiceLocation,
   SupervisorDailyBoardResult,
+  SupervisorMobileProfileResult,
   ConfirmAttendanceRequest,
   AssignTemporaryDriverRequest,
   MarkDriverAbsentRequest,
   TodayExecutionSummaryResult,
 } from './types';
+
+/**
+ * Fetch logged-in supervisor's read-only profile and face photo.
+ * Returns 403 / success=false if the authenticated user is not registered as a supervisor.
+ * Endpoint: GET /api/SupervisorsMobile/SupervisorsProfile
+ */
+export async function getSupervisorProfileApi(
+  token?: string | null
+): Promise<ApiResponse<SupervisorMobileProfileResult | null>> {
+  return await apiClient<SupervisorMobileProfileResult | null>(
+    API_ENDPOINTS.SUPERVISOR.PROFILE,
+    {
+      method: 'GET',
+      token,
+    }
+  );
+}
+
+/**
+ * Persist supervisor's uploaded profile photo path (Strictly Pessimistic).
+ * Exclusively updates the Supervisor profile record — never modifies Driver profile.
+ * Endpoint: PUT /api/SupervisorsMobile/SupervisorsProfile/face-photo
+ */
+export async function updateSupervisorFacePhotoApi(
+  facePhotoPath: string,
+  token?: string | null
+): Promise<ApiResponse<any>> {
+  return await apiClient<any>(API_ENDPOINTS.SUPERVISOR.UPDATE_FACE_PHOTO, {
+    method: 'PUT',
+    body: JSON.stringify({ facePhotoPath }),
+    token,
+  });
+}
 
 /**
  * Fetch service locations assigned to the logged-in supervisor (or all active locations for SuperAdmin).

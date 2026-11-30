@@ -39,6 +39,7 @@ export interface AuthUser {
   company: any | null;
   driverId: number | null;
   companyServiceId?: number | null;
+  facePhotoPath?: string | null;
   userRoles: UserRole[];
 }
 
@@ -500,4 +501,26 @@ export interface CreateContactPayload {
   content: string;
   phoneNumber?: string;
   email?: string;
+}
+
+/**
+ * Response payload for GET /api/SupervisorsMobile/SupervisorsProfile
+ */
+export interface SupervisorMobileProfileResult {
+  name: string;
+  family: string;
+  phoneNumber: string;
+  facePhotoPath?: string | null;
+  locationIds?: number[];
+}
+
+/**
+ * Normalized picked image asset across Android, iOS, and Web
+ */
+export interface PickedImageAsset {
+  uri: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+  fileSize?: number | null;
+  file?: any;
 }

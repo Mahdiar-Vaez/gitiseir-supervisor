@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -13,23 +13,164 @@ import {
   Phone,
   CreditCard,
   LogOut,
+  Camera,
+  Lock,
+  RefreshCw,
 } from 'lucide-react-native';
 
 import { useAppTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
 import { useSarshoofer } from '@/context/SarshooferContext';
 import { Typography, Spacing, BorderRadius } from '@/constants/theme';
 import { AppHeader } from '@/components/ui/AppHeader';
+import { MockAvatar } from '@/components/ui/MockAvatar';
 import { SupervisorTodaySummaryCard } from '@/components/ui/SupervisorTodaySummaryCard';
+import { ImageSourcePickerModal } from '@/components/ui/profile/ImageSourcePickerModal';
+import {
+  getSupervisorProfileApi,
+  updateSupervisorFacePhotoApi,
+} from '@/services/api/supervisor';
+import { uploadSupervisorProfileMediaApi } from '@/services/api/media';
+import type {
+  PickedImageAsset,
+  SupervisorMobileProfileResult,
+} from '@/services/api/types';
 import { toPersianDigits } from '@/utils/persian-digits';
+import { resolveMediaUrl, validateUploadImageFile } from '@/utils/media-url';
 
 export default function SarshooferProfileScreen() {
   const { colors, isDark } = useAppTheme();
-  const { user, logout } = useAuth();
+  const { token, user, isAdmin, updateUserFacePhoto, logout } = useAuth();
+  const { showSuccess, showError } = useToast();
   const { todayExecutionSummary, refreshTodaySummary, refreshing } = useSarshoofer();
+
+  const [profile, setProfile] = useState<SupervisorMobileProfileResult | null>(null);
+  const [profileLoading, setProfileLoading] = useState<boolean>(false);
+
+  const [pickerVisible, setPickerVisible] = useState<boolean>(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
+  const [photoProgress, setPhotoProgress] = useState<number>(0);
 
   const [showLogoutModal, setShowLogoutModal] = useState<boolean>(false);
   const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
+
+  const loadSupervisorProfile = useCallback(
+    async (silent = false) => {
+      if (!token) return;
+      if (!silent) {
+        setProfileLoading(true);
+      }
+      try {
+        const res = await getSupervisorProfileApi(token);
+        if (res?.success && res?.result) {
+          setProfile(res.result);
+          if (res.result.facePhotoPath !== undefined) {
+            await updateUserFacePhoto(res.result.facePhotoPath ?? null);
+          }
+        }
+      } catch (err: any) {
+        if (err?.statusCode === 403) {
+          showError(
+            'عدم دسترسی سرشوفر',
+            'حساب کاربری شما به عنوان سرشوفر ثبت نشده است. لطفاً از اپلیکیشن راننده وارد شوید.'
+          );
+          await logout();
+          return;
+        }
+        if (!silent) {
+          showError(
+            'خطا در دریافت اطلاعات',
+            err?.message || 'دریافت اطلاعات پروفایل سرشوفر با خطا مواجه شد.'
+          );
+        }
+      } finally {
+        if (!silent) {
+          setProfileLoading(false);
+        }
+      }
+    },
+    [token, updateUserFacePhoto, logout, showError]
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (!token) return;
+
+    (async () => {
+      try {
+        const res = await getSupervisorProfileApi(token);
+        if (!active) return;
+        if (res?.success && res?.result) {
+          setProfile(res.result);
+          if (res.result.facePhotoPath !== undefined) {
+            await updateUserFacePhoto(res.result.facePhotoPath ?? null);
+          }
+        }
+      } catch (err: any) {
+        if (!active) return;
+        if (err?.statusCode === 403) {
+          showError(
+            'عدم دسترسی سرشوفر',
+            'حساب کاربری شما به عنوان سرشوفر ثبت نشده است. لطفاً از اپلیکیشن راننده وارد شوید.'
+          );
+          await logout();
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [token, updateUserFacePhoto, logout, showError]);
+
+  const handlePhotoPicked = async (asset: PickedImageAsset) => {
+    if (!token) return;
+
+    const validation = validateUploadImageFile(asset);
+    if (!validation.valid) {
+      showError(
+        'تصویر نامعتبر',
+        validation.errorMessage || 'تصویر انتخاب‌شده معتبر نیست.'
+      );
+      return;
+    }
+
+    setUploadingPhoto(true);
+    setPhotoProgress(0);
+    try {
+      // Step 1: Upload image binary to Media service
+      const uploadedPath = await uploadSupervisorProfileMediaApi(asset, token, {
+        isAdmin,
+        onProgress: (p) => setPhotoProgress(p),
+      });
+
+      // Step 2: Persist exclusively to Supervisor profile (Strictly Pessimistic)
+      await updateSupervisorFacePhotoApi(uploadedPath, token);
+
+      // Update local state only after backend confirms 200 OK
+      setProfile((prev) =>
+        prev
+          ? { ...prev, facePhotoPath: uploadedPath }
+          : {
+              name: user?.name || '',
+              family: user?.family || '',
+              phoneNumber: user?.phoneNumber || '',
+              facePhotoPath: uploadedPath,
+            }
+      );
+      await updateUserFacePhoto(uploadedPath);
+      showSuccess('تصویر پروفایل ذخیره شد', 'عکس جدید سرشوفر با موفقیت ثبت شد.');
+    } catch (err: any) {
+      showError(
+        'خطا در ثبت تصویر پروفایل',
+        err?.message || 'بارگذاری تصویر با خطا مواجه شد. لطفاً دوباره تلاش کنید.'
+      );
+    } finally {
+      setUploadingPhoto(false);
+      setPhotoProgress(0);
+    }
+  };
 
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true);
@@ -41,23 +182,32 @@ export default function SarshooferProfileScreen() {
     }
   };
 
-  const fullName = user
-    ? `${user.name || ''} ${user.family || ''}`.trim()
-    : 'مهدیار واعظ';
-  const displayName = fullName || 'سرشوفر ارشد گیتی‌سیر';
-  const personnelCode = toPersianDigits(String(user?.id || '۴۰۶۷'));
-  const nationalCode = toPersianDigits(user?.nationalCode || '۰۹۲۸۶۴۵۶۴۵');
-  const phone = toPersianDigits(user?.phoneNumber || '۰۹۰۴۳۷۹۳۴۲۴');
+  const resolvedFirstName = profile?.name || user?.name || '';
+  const resolvedLastName = profile?.family || user?.family || '';
+  const displayName =
+    `${resolvedFirstName} ${resolvedLastName}`.trim() || 'سرشوفر گیتی‌سیر';
+  const personnelCode = user?.id
+    ? toPersianDigits(String(user.id))
+    : 'ثبت نشده';
+  const nationalCode = user?.nationalCode
+    ? toPersianDigits(user.nationalCode)
+    : 'ثبت نشده';
+  const phoneRaw = profile?.phoneNumber || user?.phoneNumber || '';
+  const phone = phoneRaw ? toPersianDigits(phoneRaw) : 'ثبت نشده';
+
+  const facePhotoUrl = resolveMediaUrl(
+    profile?.facePhotoPath ?? user?.facePhotoPath ?? null
+  );
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
-      <AppHeader />
+      <AppHeader avatarUrl={facePhotoUrl} supervisorName={displayName} />
 
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: 28 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* 1. Physical Lead Driver (Sarshoofer) Command ID Card */}
+        {/* 1. Read-Only Supervisor Command ID Card with Profile Photo Upload */}
         <View
           style={[
             styles.idCard,
@@ -80,27 +230,63 @@ export default function SarshooferProfileScreen() {
                 کارت شناسایی سرشوفر گیتی‌سیر
               </Text>
             </View>
-          </View>
 
-          <View style={styles.idMainBody}>
-            <View
+            <TouchableOpacity
+              onPress={() => void loadSupervisorProfile(false)}
+              disabled={profileLoading || uploadingPhoto}
+              activeOpacity={0.75}
+              accessibilityLabel="به‌روزرسانی اطلاعات پروفایل"
               style={[
-                styles.largeAvatar,
+                styles.refreshBtn,
                 {
-                  backgroundColor: colors.commandBg,
-                  borderColor: colors.gold,
+                  backgroundColor: isDark ? '#132B38' : '#F1F5F9',
+                  borderColor: colors.border,
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.largeAvatarText,
-                  { color: colors.gold, fontFamily: Typography.fontFamily.bold },
-                ]}
-              >
-                {displayName.charAt(0)}
-              </Text>
-            </View>
+              {profileLoading ? (
+                <ActivityIndicator size="small" color={colors.command} />
+              ) : (
+                <RefreshCw size={14} color={colors.textSecondary} />
+              )}
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.idMainBody}>
+            <TouchableOpacity
+              onPress={() => {
+                if (!uploadingPhoto) setPickerVisible(true);
+              }}
+              disabled={uploadingPhoto}
+              activeOpacity={0.85}
+              accessibilityLabel="تغییر تصویر پروفایل سرشوفر"
+              style={styles.avatarTouchWrap}
+            >
+              <MockAvatar
+                imageUrl={facePhotoUrl}
+                size={68}
+                accentColor={colors.gold}
+                backgroundColor={colors.commandBg}
+                borderRadius={BorderRadius.lg}
+              />
+              {uploadingPhoto ? (
+                <View style={styles.avatarUploadingOverlay}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.cameraBadge,
+                    {
+                      backgroundColor: colors.gold,
+                      borderColor: isDark ? '#0D1F28' : '#FFFFFF',
+                    },
+                  ]}
+                >
+                  <Camera size={12} color="#071318" />
+                </View>
+              )}
+            </TouchableOpacity>
 
             <View style={styles.idPersonDetails}>
               <Text
@@ -119,8 +305,90 @@ export default function SarshooferProfileScreen() {
               >
                 کد سازمانی سرشوفر: {personnelCode}
               </Text>
+
+              <View
+                style={[
+                  styles.readOnlyPill,
+                  {
+                    backgroundColor: isDark ? '#132B38' : '#F1F5F9',
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Lock size={11} color={colors.textMuted} />
+                <Text
+                  style={[
+                    styles.readOnlyText,
+                    { color: colors.textMuted, fontFamily: Typography.fontFamily.medium },
+                  ]}
+                >
+                  اطلاعات هویتی فقط خواندنی است
+                </Text>
+              </View>
             </View>
           </View>
+
+          {/* Upload Progress Bar */}
+          {uploadingPhoto ? (
+            <View style={styles.uploadProgressBox}>
+              <View style={styles.uploadProgressHeader}>
+                <Text
+                  style={[
+                    styles.uploadProgressLabel,
+                    { color: colors.textSecondary, fontFamily: Typography.fontFamily.medium },
+                  ]}
+                >
+                  در حال بارگذاری و ذخیره تصویر پروفایل...
+                </Text>
+                <Text
+                  style={[
+                    styles.uploadProgressPercent,
+                    { color: colors.command, fontFamily: Typography.fontFamily.bold },
+                  ]}
+                >
+                  {toPersianDigits(photoProgress)}٪
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.progressTrack,
+                  { backgroundColor: isDark ? '#162F3D' : '#E2E8F0' },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${Math.max(8, photoProgress)}%`,
+                      backgroundColor: colors.command,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity
+              onPress={() => setPickerVisible(true)}
+              activeOpacity={0.8}
+              style={[
+                styles.changePhotoBtn,
+                {
+                  backgroundColor: colors.commandBg,
+                  borderColor: colors.commandBorder,
+                },
+              ]}
+            >
+              <Camera size={15} color={colors.command} />
+              <Text
+                style={[
+                  styles.changePhotoBtnText,
+                  { color: colors.command, fontFamily: Typography.fontFamily.bold },
+                ]}
+              >
+                {facePhotoUrl ? 'تغییر تصویر پروفایل سرشوفر' : 'افزودن تصویر پروفایل سرشوفر'}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           <View
             style={[
@@ -196,6 +464,17 @@ export default function SarshooferProfileScreen() {
           <Text style={styles.logoutBtnText}>خروج از حساب کاربری سرشوفر</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Profile Image Source Picker Modal */}
+      <ImageSourcePickerModal
+        visible={pickerVisible}
+        title="انتخاب تصویر پروفایل سرشوفر"
+        subtitle="لطفاً تصویر واضح و تمام‌رخ با فرمت مجاز و حداکثر حجم ۵ مگابایت انتخاب کنید."
+        aspect={[1, 1]}
+        onClose={() => setPickerVisible(false)}
+        onImagePicked={(asset) => void handlePhotoPicked(asset)}
+        onError={(msg) => showError('خطا در انتخاب تصویر', msg)}
+      />
 
       {/* Logout Confirmation Modal */}
       <Modal
@@ -328,48 +607,104 @@ const styles = StyleSheet.create({
   idBrandTitle: {
     fontSize: 13.5,
   },
-  activeRoleBadge: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
+  refreshBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: BorderRadius.md,
     borderWidth: 1,
-  },
-  activeRoleText: {
-    fontSize: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   idMainBody: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
   },
-  largeAvatar: {
-    width: 58,
-    height: 58,
+  avatarTouchWrap: {
+    position: 'relative',
+    width: 68,
+    height: 68,
+  },
+  avatarUploadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     borderRadius: BorderRadius.lg,
-    borderWidth: 1.5,
+    backgroundColor: 'rgba(7, 19, 24, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  largeAvatarText: {
-    fontSize: 24,
+  cameraBadge: {
+    position: 'absolute',
+    bottom: -4,
+    left: -4,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   idPersonDetails: {
     alignItems: 'flex-end',
     flex: 1,
-    gap: 3,
+    gap: 5,
   },
   idName: {
     fontSize: 16.5,
   },
-  idRoleDesc: {
-    fontSize: 12,
-    textAlign: 'right',
-  },
   idPersonnelCode: {
-    fontSize: 11,
+    fontSize: 11.5,
+  },
+  readOnlyPill: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    marginTop: 2,
+  },
+  readOnlyText: {
+    fontSize: 10.5,
+  },
+  uploadProgressBox: {
+    gap: 6,
+  },
+  uploadProgressHeader: {
+    flexDirection: 'row-reverse',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  uploadProgressLabel: {
+    fontSize: 11.5,
+  },
+  uploadProgressPercent: {
+    fontSize: 12,
+  },
+  progressTrack: {
+    height: 7,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  changePhotoBtn: {
+    height: 40,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    flexDirection: 'row-reverse',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  changePhotoBtnText: {
+    fontSize: 12.5,
   },
   idFooterGrid: {
     flexDirection: 'row-reverse',

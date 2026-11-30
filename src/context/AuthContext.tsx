@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { AuthUser, LoginResult } from '@/services/api/types';
+import { AuthUser, LoginResult, SupervisorMobileProfileResult } from '@/services/api/types';
 import { sendOtpApi, loginApi } from '@/services/api/auth';
+import { getSupervisorProfileApi } from '@/services/api/supervisor';
 import { secureStorage, STORAGE_KEYS } from '@/services/storage/secure-storage';
 import { resetVerificationAttempts } from '@/utils/security';
+import { evaluateSupervisorProfileGate } from '@/utils/supervisor-auth';
 
 export interface AuthContextType {
   token: string | null;
@@ -19,6 +21,7 @@ export interface AuthContextType {
     mobile: string,
     code: string
   ) => Promise<{ success: boolean; message: string; user?: AuthUser }>;
+  updateUserFacePhoto: (facePhotoPath: string | null) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -159,6 +162,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           throw new Error('پاسخ نامعتبر از سرور دریافت شد.');
         }
 
+        // Strict Supervisor-only login gate via GET /api/SupervisorsMobile/SupervisorsProfile
+        let supervisorProfile: SupervisorMobileProfileResult | null = null;
+        let gateResult: { allowed: boolean; errorMessage?: string };
+
+        try {
+          const profileResponse = await getSupervisorProfileApi(result.token);
+          gateResult = evaluateSupervisorProfileGate({
+            profileResponse,
+            isDriver: Boolean(result.isDriver),
+          });
+          if (gateResult.allowed && profileResponse.result) {
+            supervisorProfile = profileResponse.result;
+          }
+        } catch (profileErr: any) {
+          gateResult = evaluateSupervisorProfileGate({
+            errorStatusCode: profileErr?.statusCode,
+            errorMessage: profileErr?.message,
+            isDriver: Boolean(result.isDriver),
+          });
+        }
+
+        if (!gateResult.allowed) {
+          return {
+            success: false,
+            message:
+              gateResult.errorMessage ||
+              'شما به عنوان سرشوفر ثبت نشده‌اید و امکان ورود به پنل سرشوفر را ندارید.',
+          };
+        }
+
         const resolvedServiceId =
           (result.companyServiceId && Number(result.companyServiceId) > 0
             ? Number(result.companyServiceId)
@@ -174,6 +207,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           _isLeadDriver?: boolean;
         } = {
           ...result.user,
+          name: supervisorProfile?.name || result.user?.name || '',
+          family: supervisorProfile?.family || result.user?.family || '',
+          phoneNumber: supervisorProfile?.phoneNumber || result.user?.phoneNumber || mobile,
+          facePhotoPath:
+            supervisorProfile?.facePhotoPath ?? result.user?.facePhotoPath ?? null,
           companyServiceId: resolvedServiceId,
           _isAdmin: Boolean(result.isAdmin),
           _isDriver: Boolean(result.isDriver),
@@ -211,6 +249,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
+  const updateUserFacePhoto = useCallback(async (facePhotoPath: string | null): Promise<void> => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev, facePhotoPath };
+      secureStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(updated)).catch((err) => {
+        console.log('[AuthContext] Error persisting updated supervisor facePhotoPath:', err);
+      });
+      return updated;
+    });
+  }, []);
+
   const logout = useCallback(async (): Promise<void> => {
     try {
       await Promise.all([
@@ -243,6 +292,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isLoading,
     sendOtp,
     login,
+    updateUserFacePhoto,
     logout,
   };
 

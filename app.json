@@ -40,6 +40,13 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "برنامه سرشوفر گیتی‌سیر برای انتخاب تصویر پروفایل به دسترسی گالری تصاویر نیاز دارد.",
+          "cameraPermission": "برنامه سرشوفر گیتی‌سیر برای عکس‌برداری جهت تصویر پروفایل به دسترسی دوربین نیاز دارد."
+        }
+      ],
       "./plugins/withCleartextTraffic.js"
     ],
     "experiments": {

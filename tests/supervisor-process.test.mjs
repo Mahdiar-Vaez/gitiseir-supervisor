@@ -9,6 +9,15 @@ import {
   resolveSelectedServiceLocationId,
   buildConfirmAttendancePayload,
 } from '../src/utils/supervisor-locations.ts';
+import {
+  resolveMediaUrl,
+  validateUploadImageFile,
+  MEDIA_BASE_URL,
+} from '../src/utils/media-url.ts';
+import {
+  evaluateSupervisorProfileGate,
+  buildNonSupervisorLoginMessage,
+} from '../src/utils/supervisor-auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -808,6 +817,101 @@ describe('فرایندها و استانداردهای مهندسی سرشوفر
         assert.equal(loginSrc.includes(forbidden), false);
         assert.equal(quickAccessSrc.includes(forbidden), false);
         assert.equal(sosSrc.includes(forbidden), false);
+      }
+    });
+  });
+
+  describe('۱۴. قفل ورود انحصاری سرشوفر و آپلود تصویر پروفایل سرشوفر', () => {
+    test('evaluateSupervisorProfileGate باید حساب راننده غیرسرشوفر را با کد ۴۰۳ و پیام فارسی مسدود کند', () => {
+      const blockedDriver = evaluateSupervisorProfileGate({
+        errorStatusCode: 403,
+        errorMessage: 'شما به عنوان سرشوفر ثبت نشده‌اید.',
+        isDriver: true,
+      });
+      assert.equal(blockedDriver.allowed, false);
+      assert.ok(blockedDriver.errorMessage?.includes('اپلیکیشن راننده'));
+      assert.equal(/[a-zA-Z]/.test(blockedDriver.errorMessage || ''), false);
+
+      const blockedSuccessFalse = evaluateSupervisorProfileGate({
+        profileResponse: {
+          statusCode: 403,
+          success: false,
+          message: 'شما به عنوان سرشوفر ثبت نشده‌اید.',
+          result: null,
+        },
+        isDriver: false,
+      });
+      assert.equal(blockedSuccessFalse.allowed, false);
+      assert.ok(blockedSuccessFalse.errorMessage?.includes('سرشوفر'));
+
+      const allowedSupervisor = evaluateSupervisorProfileGate({
+        profileResponse: {
+          statusCode: 200,
+          success: true,
+          message: null,
+          result: {
+            name: 'رضا',
+            family: 'رحمانی',
+            phoneNumber: '09121480884',
+            facePhotoPath: '/Picture/1405/07/sup.webp',
+            locationIds: [14],
+          },
+        },
+        isDriver: true,
+      });
+      assert.equal(allowedSupervisor.allowed, true);
+
+      const msg = buildNonSupervisorLoginMessage(true, null);
+      assert.ok(msg.includes('راننده'));
+    });
+
+    test('resolveMediaUrl و validateUploadImageFile در اپ سرشوفر درست کار کنند', () => {
+      assert.equal(
+        resolveMediaUrl('/Picture/1405/07/sup.webp'),
+        `${MEDIA_BASE_URL}/Picture/1405/07/sup.webp`
+      );
+      const okRes = validateUploadImageFile({
+        fileName: 'a.jpg',
+        mimeType: 'image/jpeg',
+        fileSize: 500000,
+      });
+      assert.equal(okRes.valid, true);
+
+      const oversize = validateUploadImageFile({
+        fileName: 'big.png',
+        mimeType: 'image/png',
+        fileSize: 6 * 1024 * 1024,
+      });
+      assert.equal(oversize.valid, false);
+      assert.ok(oversize.errorMessage && oversize.errorMessage.includes('مگابایت'));
+    });
+
+    test('اپ سرشوفر منحصراً از اندپوینت SupervisorsProfile استفاده کند و هرگز اندپوینت DriversProfile را صدا نزند', () => {
+      const authCtxSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/context/AuthContext.tsx'),
+        'utf8'
+      );
+      const profileSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/app/profile.tsx'),
+        'utf8'
+      );
+      const endpointsSrc = fs.readFileSync(
+        path.join(PROJECT_ROOT, 'src/services/api/endpoints.ts'),
+        'utf8'
+      );
+
+      assert.ok(authCtxSrc.includes('getSupervisorProfileApi'));
+      assert.ok(authCtxSrc.includes('evaluateSupervisorProfileGate'));
+      assert.ok(profileSrc.includes('updateSupervisorFacePhotoApi'));
+      assert.ok(profileSrc.includes('uploadSupervisorProfileMediaApi'));
+      assert.ok(endpointsSrc.includes('/api/SupervisorsMobile/SupervisorsProfile'));
+      assert.ok(
+        endpointsSrc.includes('/api/SupervisorsMobile/SupervisorsProfile/face-photo')
+      );
+
+      for (const src of [authCtxSrc, profileSrc, endpointsSrc]) {
+        assert.equal(src.includes('DriversProfile'), false);
+        assert.equal(src.includes('/api/drivers/Documents'), false);
       }
     });
   });

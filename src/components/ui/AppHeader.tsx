@@ -9,6 +9,7 @@ import { useSarshoofer } from '@/context/SarshooferContext';
 import { Typography, Spacing, BorderRadius } from '@/constants/theme';
 import { getCurrentJalaliDate } from '@/utils/jalali';
 import { toPersianDigits } from '@/utils/persian-digits';
+import { resolveMediaUrl } from '@/utils/media-url';
 import { MockAvatar } from './MockAvatar';
 
 interface AppHeaderProps {
@@ -50,7 +51,7 @@ export function AppHeader({ supervisorName, avatarUrl }: AppHeaderProps) {
       <View style={styles.profileSection}>
         <View style={styles.avatarContainer}>
           <MockAvatar
-            imageUrl={avatarUrl}
+            imageUrl={avatarUrl || resolveMediaUrl(user?.facePhotoPath)}
             size={38}
             accentColor={colors.command}
             backgroundColor={colors.commandBg}

@@ -41,7 +41,14 @@ export const API_ENDPOINTS = {
     CREATE: '/api/Contacts',
   },
 
+  MEDIA: {
+    UPLOAD_DRIVER_PROFILE: '/api/Media/driver-profile',
+    UPLOAD_ADMIN: '/api/administration/Media',
+  },
+
   SUPERVISOR: {
+    PROFILE: '/api/SupervisorsMobile/SupervisorsProfile',
+    UPDATE_FACE_PHOTO: '/api/SupervisorsMobile/SupervisorsProfile/face-photo',
     MY_LOCATIONS: '/api/SupervisorsMobile/Trip/my-locations',
     DAILY_BOARD: (companyServiceLocationId: number, entering?: boolean) => {
       let url = `/api/SupervisorsMobile/Trip/daily-board?companyServiceLocationId=${companyServiceLocationId}`;
