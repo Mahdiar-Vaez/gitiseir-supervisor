@@ -11,7 +11,7 @@ import {
 import { triggerImpactHaptic } from '@/utils/haptics';
 import { useAppTheme } from '@/context/ThemeContext';
 import { Typography, Spacing, BorderRadius } from '@/constants/theme';
-import { toPersianDigits } from '@/utils/persian-digits';
+import { formatLtrNumber } from '@/utils/persian-digits';
 import {
   Clock,
   Headphones,
@@ -268,7 +268,7 @@ export function QuickAccessGrid({
                         { color: colors.gold, fontFamily: Typography.fontFamily.medium },
                       ]}
                     >
-                      {toPersianDigits('۰۲۱-۶۶۲۶۲۹۲۹')}
+                      {formatLtrNumber('۰۲۱-۶۶۲۶۲۹۲۹')}
                     </Text>
                   </View>
                 </Pressable>

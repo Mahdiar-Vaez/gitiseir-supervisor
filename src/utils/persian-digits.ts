@@ -3,11 +3,24 @@
  */
 
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+const LRI = '\u2066';
+const PDI = '\u2069';
+const LRM = '\u200E';
 
 export function toPersianDigits(input: string | number | null | undefined): string {
   if (input === null || input === undefined) return '';
   const str = toEnglishDigits(input);
   return str.replace(/[0-9]/g, (w) => PERSIAN_DIGITS[+w]);
+}
+
+/**
+ * Wraps Persian numeric sequences (phones, masked numbers, dates, times, card numbers)
+ * in Unicode Left-to-Right Isolate so BiDi engines never reverse them inside RTL text.
+ */
+export function formatLtrNumber(input: string | number | null | undefined): string {
+  const persian = toPersianDigits(input);
+  if (!persian) return '';
+  return `${LRI}${LRM}${persian}${PDI}`;
 }
 
 export function toEnglishDigits(input: string | number | null | undefined): string {
@@ -94,7 +107,7 @@ export function formatDistance(km: number | string): string {
 }
 
 export function formatTime(timeStr: string): string {
-  return toPersianDigits(timeStr);
+  return formatLtrNumber(timeStr);
 }
 
 export function formatScore(score: number): string {

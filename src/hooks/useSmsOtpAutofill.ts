@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import {
   addSmsErrorListener,
   addSmsReceivedListener,
+  getAndroidAppSignatures,
   isSmsUserConsentAvailable,
   startSmsUserConsent,
   stopSmsUserConsent,
@@ -16,8 +17,11 @@ interface UseSmsOtpAutofillOptions {
 }
 
 /**
- * Subscribes to Android's one-tap SMS User Consent prompt while OTP verification is active.
- * Safely degrades to a no-op on iOS, Web, and Expo Go where the native module is absent.
+ * Handles SMS OTP autofill across platforms:
+ * - Android Native: Pre-arms Google Play Services SMS User Consent BEFORE send-otp fires
+ *   (no race condition, fixed Android 11+ package visibility bug).
+ * - Web (Android Chrome): Subscribes to WebOTP API (`navigator.credentials.get({ otp })`).
+ * - iOS: Relies on `textContentType="oneTimeCode"` on the OTP TextInput.
  */
 export function useSmsOtpAutofill({
   active,
@@ -25,26 +29,21 @@ export function useSmsOtpAutofill({
   onCodeReceived,
 }: UseSmsOtpAutofillOptions) {
   const onCodeReceivedRef = useRef(onCodeReceived);
+  const preArmedRef = useRef(false);
 
   useEffect(() => {
     onCodeReceivedRef.current = onCodeReceived;
   }, [onCodeReceived]);
 
-  const restartConsent = useCallback(() => {
-    if (Platform.OS !== 'android' || !isSmsUserConsentAvailable()) {
-      return;
-    }
-    startSmsUserConsent(null).catch((err) => {
-      console.log('[OTP-SMS] Could not start SMS consent:', err?.message);
-    });
-  }, []);
-
+  // Keep native event listeners subscribed for the entire lifetime of the Login screen
+  // so pre-armed SMS events arriving during the phone -> otp transition are never missed.
   useEffect(() => {
-    if (!active || Platform.OS !== 'android' || !isSmsUserConsentAvailable()) {
+    if (Platform.OS !== 'android' || !isSmsUserConsentAvailable()) {
       return;
     }
 
     const receivedSub = addSmsReceivedListener((event) => {
+      preArmedRef.current = false;
       const code = extractOtpCodeFromSms(event?.message, expectedLength);
       if (code) {
         onCodeReceivedRef.current(code);
@@ -52,23 +51,87 @@ export function useSmsOtpAutofill({
     });
 
     const errorSub = addSmsErrorListener((event) => {
-      console.log('[OTP-SMS] SMS consent status:', event?.code, event?.message);
-    });
-
-    startSmsUserConsent(null).catch((err) => {
-      console.log('[OTP-SMS] SMS consent unavailable:', err?.message);
+      preArmedRef.current = false;
+      console.log('[OTP-SMS] Status:', event?.code, event?.message);
     });
 
     return () => {
       receivedSub?.remove();
       errorSub?.remove();
       stopSmsUserConsent().catch(() => {});
+      preArmedRef.current = false;
     };
-  }, [active, expectedLength]);
+  }, [expectedLength]);
+
+  /**
+   * Call BEFORE invoking sendOtp() so the Android SMS listener is active
+   * before the SMS leaves the backend (eliminating the fast-SMS race condition).
+   */
+  const prepareBeforeSendOtp = useCallback(async () => {
+    if (Platform.OS !== 'android' || !isSmsUserConsentAvailable()) {
+      return;
+    }
+    try {
+      await startSmsUserConsent(null);
+      preArmedRef.current = true;
+    } catch (err: any) {
+      preArmedRef.current = false;
+      console.log('[OTP-SMS] Could not pre-arm SMS consent:', err?.message);
+    }
+  }, []);
+
+  const restartConsent = useCallback(() => {
+    void prepareBeforeSendOtp();
+  }, [prepareBeforeSendOtp]);
+
+  // If OTP step becomes active and was NOT already pre-armed, start listening immediately.
+  // Also starts WebOTP listener on Android Chrome browsers.
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+
+    if (Platform.OS === 'android' && isSmsUserConsentAvailable()) {
+      if (!preArmedRef.current) {
+        void prepareBeforeSendOtp();
+      }
+      return;
+    }
+
+    if (
+      Platform.OS === 'web' &&
+      typeof navigator !== 'undefined' &&
+      'OTPCredential' in (globalThis as any) &&
+      navigator.credentials &&
+      typeof navigator.credentials.get === 'function'
+    ) {
+      const ac = new AbortController();
+      (navigator.credentials as any)
+        .get({
+          otp: { transport: ['sms'] },
+          signal: ac.signal,
+        })
+        .then((otp: any) => {
+          const code = extractOtpCodeFromSms(otp?.code, expectedLength);
+          if (code) {
+            onCodeReceivedRef.current(code);
+          }
+        })
+        .catch(() => {
+          // User dismissed or aborted
+        });
+
+      return () => {
+        ac.abort();
+      };
+    }
+  }, [active, expectedLength, prepareBeforeSendOtp]);
 
   return {
     isSmsConsentSupported:
       Platform.OS === 'android' && isSmsUserConsentAvailable(),
+    prepareBeforeSendOtp,
     restartConsent,
+    getAndroidAppSignatures,
   };
 }

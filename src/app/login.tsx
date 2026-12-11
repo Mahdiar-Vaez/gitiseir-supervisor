@@ -37,7 +37,7 @@ import {
   normalizeIranMobile,
   isValidIranMobile,
 } from '@/utils/security';
-import { toPersianDigits } from '@/utils/persian-digits';
+import { formatLtrNumber, toPersianDigits } from '@/utils/persian-digits';
 import { triggerNotificationHaptic } from '@/utils/haptics';
 
 export default function LoginScreen() {
@@ -54,10 +54,8 @@ export default function LoginScreen() {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const [keyboardVisible, setKeyboardVisible] = useState<boolean>(false);
-  const [isInputFocused, setIsInputFocused] = useState<boolean>(false);
 
   const otpInputRef = useRef<any>(null);
-  const scrollViewRef = useRef<any>(null);
   const autoSubmitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -72,8 +70,12 @@ export default function LoginScreen() {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
-    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
-    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
 
     return () => {
       showSub.remove();
@@ -81,7 +83,7 @@ export default function LoginScreen() {
     };
   }, []);
 
-  const isKeyboardOpen = keyboardVisible || isInputFocused;
+  const isKeyboardOpen = keyboardVisible;
 
   const {
     formattedTime,
@@ -116,7 +118,7 @@ export default function LoginScreen() {
     }
   };
 
-  const { restartConsent } = useSmsOtpAutofill({
+  const { prepareBeforeSendOtp } = useSmsOtpAutofill({
     active: step === 'otp',
     expectedLength: 6,
     onCodeReceived: (code) => {
@@ -146,22 +148,18 @@ export default function LoginScreen() {
     setSuccessMessage(null);
 
     try {
+      await prepareBeforeSendOtp();
       const res = await sendOtp(normalized);
       if (res.success) {
-        const wasAlreadyOtp = step === 'otp';
         setSuccessMessage(res.message);
         showSuccess('ارسال کد تایید', res.message || 'کد تایید پیامک شد.');
         startCooldown(120);
         setStep('otp');
         setOtpInput('');
-        if (wasAlreadyOtp) {
-          restartConsent();
-        }
         triggerNotificationHaptic(Haptics.NotificationFeedbackType.Success);
         setTimeout(() => {
           otpInputRef.current?.focus();
-          scrollViewRef.current?.scrollTo({ y: 70, animated: true });
-        }, 300);
+        }, 200);
       } else {
         const msg = res.message || 'خطا در ارسال کد تایید.';
         setErrorMessage(msg);
@@ -233,17 +231,10 @@ export default function LoginScreen() {
       <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <KeyboardAvoidingView
           style={styles.keyboardAvoid}
-          behavior={
-            Platform.OS === 'ios'
-              ? 'padding'
-              : Platform.OS === 'android'
-              ? 'height'
-              : undefined
-          }
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0}
         >
           <ScrollView
-            ref={scrollViewRef}
             contentContainerStyle={[
               styles.scrollContent,
               isKeyboardOpen && styles.scrollContentKeyboard,
@@ -401,13 +392,6 @@ export default function LoginScreen() {
                     placeholderTextColor={
                       isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(15, 23, 42, 0.28)'
                     }
-                    onFocus={() => {
-                      setIsInputFocused(true);
-                      setTimeout(() => {
-                        scrollViewRef.current?.scrollTo({ y: 50, animated: true });
-                      }, 100);
-                    }}
-                    onBlur={() => setIsInputFocused(false)}
                     autoFocus
                   />
                   <Phone size={20} color={colors.command} style={styles.inputIcon} />
@@ -463,7 +447,7 @@ export default function LoginScreen() {
 
                   <View style={styles.phoneDisplay}>
                     <Text style={[styles.phoneDisplayText, { color: colors.text }]}>
-                      {toPersianDigits(normalizeIranMobile(mobileInput))}
+                      {formatLtrNumber(normalizeIranMobile(mobileInput))}
                     </Text>
                   </View>
                 </View>
@@ -511,13 +495,6 @@ export default function LoginScreen() {
                     inputMode="numeric"
                     caretHidden
                     maxLength={6}
-                    onFocus={() => {
-                      setIsInputFocused(true);
-                      setTimeout(() => {
-                        scrollViewRef.current?.scrollTo({ y: 70, animated: true });
-                      }, 100);
-                    }}
-                    onBlur={() => setIsInputFocused(false)}
                     autoFocus
                   />
                 </View>
@@ -539,7 +516,7 @@ export default function LoginScreen() {
                       <Text style={[styles.timerText, { color: colors.textSecondary }]}>
                         ارسال مجدد کد تا{' '}
                         <Text style={{ color: colors.gold, fontWeight: '700' }}>
-                          {formattedTime}
+                          {formatLtrNumber(formattedTime)}
                         </Text>{' '}
                         دیگر
                       </Text>
@@ -574,7 +551,7 @@ export default function LoginScreen() {
             {!isKeyboardOpen && (
               <View style={styles.footerNote}>
                 <Text style={[styles.footerText, { color: colors.textSecondary }]}>
-                  تماس با شرکت گیتی‌سیر دوستان: ۰۲۱-۶۶۲۶۲۹۲۹
+                  تماس با شرکت گیتی‌سیر دوستان: {formatLtrNumber('۰۲۱-۶۶۲۶۲۹۲۹')}
                 </Text>
               </View>
             )}
@@ -595,13 +572,13 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 20,
-    paddingBottom: 30,
+    paddingBottom: 24,
     justifyContent: 'center',
   },
   scrollContentKeyboard: {
     justifyContent: 'flex-start',
-    paddingTop: 10,
-    paddingBottom: 220,
+    paddingTop: 12,
+    paddingBottom: 24,
   },
   topBar: {
     flexDirection: 'row',

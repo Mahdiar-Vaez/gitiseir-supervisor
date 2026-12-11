@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useAppTheme } from '@/context/ThemeContext';
 import { Typography, Spacing, BorderRadius } from '@/constants/theme';
-import { toPersianDigits } from '@/utils/persian-digits';
+import { formatLtrNumber, toPersianDigits } from '@/utils/persian-digits';
 import { getCurrentCoordinates, Coordinates } from '@/services/location/gps';
 import {
   PhoneCall,
@@ -162,7 +162,7 @@ export function SosEmergencyModal({
                   تماس با شرکت گیتی‌سیر دوستان
                 </Text>
                 <Text style={[styles.optionSub, { color: 'rgba(255,255,255,0.85)' }]}>
-                  {toPersianDigits('۰۲۱-۶۶۲۶۲۹۲۹')} • شنبه تا چهارشنبه ۸:۳۰ الی ۱۷، پنجشنبه تا ۱۳
+                  {formatLtrNumber('۰۲۱-۶۶۲۶۲۹۲۹')} • شنبه تا چهارشنبه {formatLtrNumber('۸:۳۰')} الی {formatLtrNumber('۱۷')}، پنجشنبه تا {formatLtrNumber('۱۳')}
                 </Text>
               </View>
             </TouchableOpacity>
