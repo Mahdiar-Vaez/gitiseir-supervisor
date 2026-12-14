@@ -34,6 +34,7 @@ import { Typography, Spacing, BorderRadius } from '@/constants/theme';
 import { TodayDriverItem, ArrivalStatus } from '@/services/api/types';
 import { toPersianDigits } from '@/utils/persian-digits';
 import { formatUtcToIranTime } from '@/utils/jalali';
+import { useVirtualBoardProgress } from '@/hooks/useVirtualBoardProgress';
 
 interface DriverAttendanceCardProps {
   item: TodayDriverItem;
@@ -269,7 +270,7 @@ export function DriverAttendanceCard({
   const StatusIcon = statusMeta.Icon;
   const driverExecMeta = getDriverExecutionMeta();
 
-  const progress = item.progress;
+  const progress = useVirtualBoardProgress(item);
   const totalStations = progress?.totalStations ?? 0;
   const visitedStations = progress?.visitedStations ?? 0;
   const progressPercent =
@@ -744,24 +745,39 @@ export function DriverAttendanceCard({
                             },
                           ]}
                         />
-                        <Text
-                          style={[
-                            styles.stationNameText,
-                            {
-                              color: st.isVisited
-                                ? colors.text
-                                : isCurrentNext
-                                ? colors.gold
-                                : colors.textSecondary,
-                              fontFamily:
-                                st.isVisited || isCurrentNext
-                                  ? Typography.fontFamily.bold
-                                  : Typography.fontFamily.regular,
-                            },
-                          ]}
-                        >
-                          {toPersianDigits(st.stopOrder)}. {st.stationTitle}
-                        </Text>
+                        <View style={styles.stationTextCol}>
+                          <Text
+                            style={[
+                              styles.stationNameText,
+                              {
+                                color: st.isVisited
+                                  ? colors.text
+                                  : isCurrentNext
+                                  ? colors.gold
+                                  : colors.textSecondary,
+                                fontFamily:
+                                  st.isVisited || isCurrentNext
+                                    ? Typography.fontFamily.bold
+                                    : Typography.fontFamily.regular,
+                              },
+                            ]}
+                          >
+                            {toPersianDigits(st.stopOrder)}. {st.stationTitle}
+                          </Text>
+                          {st.description ? (
+                            <Text
+                              style={[
+                                styles.stationDescText,
+                                {
+                                  color: colors.textMuted,
+                                  fontFamily: Typography.fontFamily.regular,
+                                },
+                              ]}
+                            >
+                              {st.description}
+                            </Text>
+                          ) : null}
+                        </View>
                       </View>
 
                       <Text
@@ -1304,9 +1320,19 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     borderWidth: 1.5,
   },
+  stationTextCol: {
+    flex: 1,
+    alignItems: 'flex-end',
+    gap: 2,
+  },
   stationNameText: {
     fontSize: 11.5,
     textAlign: 'right',
+  },
+  stationDescText: {
+    fontSize: 10.5,
+    textAlign: 'right',
+    lineHeight: 15,
   },
   stationStateText: {
     fontSize: 10.5,

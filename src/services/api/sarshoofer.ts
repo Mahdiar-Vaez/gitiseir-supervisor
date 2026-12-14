@@ -276,6 +276,16 @@ export function mapBackendTripToDriverItem(
     executionStatusTitle,
     startedAtUtc: item.startedAtUtc || null,
     endedAtUtc: item.endedAtUtc || null,
+    startLatitude:
+      typeof item.startLatitude === 'number' ? item.startLatitude : null,
+    startLongitude:
+      typeof item.startLongitude === 'number' ? item.startLongitude : null,
+    endLatitude:
+      typeof item.endLatitude === 'number' ? item.endLatitude : null,
+    endLongitude:
+      typeof item.endLongitude === 'number' ? item.endLongitude : null,
+    startAddress: item.startAddress || null,
+    endAddress: item.endAddress || null,
     entering: item.entering,
     directionTitle: item.directionTitle || '',
     progress,

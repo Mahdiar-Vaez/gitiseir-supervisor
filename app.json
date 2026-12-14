@@ -2,7 +2,7 @@
   "expo": {
     "name": "گیتی‌سیر • سرشوفر",
     "slug": "gitiseir-supervisor",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "gitiseirsarshoofer",
@@ -23,8 +23,7 @@
         "ACCESS_NETWORK_STATE",
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"
-      ],
-      "usesCleartextTraffic": true
+      ]
     },
     "web": {
       "output": "static",

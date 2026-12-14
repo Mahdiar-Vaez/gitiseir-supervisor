@@ -247,11 +247,13 @@ export interface DailyBoardStationProgressItem {
   tripStationId: number;
   stationId: number;
   stationTitle: string;
+  description?: string | null;
   stopOrder: number;
   isVisited: boolean;
   visitedAt: string | null;
   actualLatitude: number | null;
   actualLongitude: number | null;
+  isVirtual?: boolean;
 }
 
 export interface DailyBoardTripProgress {
@@ -290,6 +292,12 @@ export interface SupervisorDailyBoardItem {
   vehicleLicensePlate?: string | null;
   startedAtUtc?: string | null;
   endedAtUtc?: string | null;
+  startLatitude?: number | null;
+  startLongitude?: number | null;
+  endLatitude?: number | null;
+  endLongitude?: number | null;
+  startAddress?: string | null;
+  endAddress?: string | null;
   isConfirmedBySupervisor?: boolean;
   supervisorUserId?: number | null;
   supervisorConfirmedAtUtc?: string | null;
@@ -464,6 +472,12 @@ export interface TodayDriverItem {
   executionStatusTitle: string;
   startedAtUtc: string | null;
   endedAtUtc: string | null;
+  startLatitude?: number | null;
+  startLongitude?: number | null;
+  endLatitude?: number | null;
+  endLongitude?: number | null;
+  startAddress?: string | null;
+  endAddress?: string | null;
   entering?: boolean;
   directionTitle?: string;
   progress: DailyBoardTripProgress | null;
