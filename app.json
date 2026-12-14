@@ -47,7 +47,17 @@
           "cameraPermission": "برنامه سرشوفر گیتی‌سیر برای عکس‌برداری جهت تصویر پروفایل به دسترسی دوربین نیاز دارد."
         }
       ],
-      "./plugins/withCleartextTraffic.js"
+      "./plugins/withCleartextTraffic.js",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
+        }
+      ],
+      "./plugins/withAndroidShrinkAndAbis.js"
     ],
     "experiments": {
       "typedRoutes": true,
